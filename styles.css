@@ -3,10 +3,11 @@
 :root {
   color-scheme: light;
   --tx: #0e2244; --sub: #56657e; --linea: #e8ecf2; --suave: #f1f4f8; --rojo: #c4242f; --verde: #1a6e45; --accion: #f26e29; --cuenta: #003d96;
-  --arriba: env(safe-area-inset-top, 0px); --abajo: env(safe-area-inset-bottom, 0px);
+  --alto: 100vh; --arriba: env(safe-area-inset-top, 0px); --abajo: env(safe-area-inset-bottom, 0px);
 }
 [data-cuenta="miguel"] { --cuenta: #003d96; }
 [data-cuenta="metalcorplex"] { --cuenta: #b5480f; }
+@supports (height: 100dvh) { :root { --alto: 100dvh; } }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
@@ -28,8 +29,7 @@ small { font-size: 13px; color: var(--sub); font-weight: 400; }
 .suma { color: var(--verde); }
 
 /* ---- Estructura ---- */
-.app { position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100dvh; max-width: 480px; margin: 0 auto; background: #fff; overflow: hidden; }
-@media (display-mode: standalone) { .app { height: 100vh; } }
+.app { position: fixed; top: 0; left: 0; right: 0; height: var(--alto); max-width: 480px; margin: 0 auto; background: #fff; overflow: hidden; }
 .base { height: 100%; display: flex; flex-direction: column; background: var(--cuenta); }
 .banda { color: #fff; padding: calc(max(var(--arriba), 8px) + 2px) 24px 22px; }
 .banda h1 { margin-top: 8px; font-size: 18px; line-height: 1.3; font-weight: 500; }
@@ -68,7 +68,7 @@ input[type="search"], .campo input, .campo select, .ajustes input { -webkit-appe
 input::placeholder { color: var(--sub); opacity: 1; }
 
 /* ---- Panel inferior ---- */
-.panel { position: fixed; inset: auto 0 0; width: 100%; max-width: 480px; max-height: 88vh; margin: 0 auto; border: 0; border-radius: 24px 24px 0 0; padding: 14px 24px calc(max(var(--abajo), 12px) + 8px); background: #fff; color: var(--tx); overflow-y: auto; overscroll-behavior: contain; }
+.panel { position: fixed; inset: var(--alto) 0 auto; transform: translateY(-100%); width: 100%; max-width: 480px; max-height: calc(var(--alto) * .88); margin: 0 auto; border: 0; border-radius: 24px 24px 0 0; padding: 14px 24px calc(max(var(--abajo), 12px) + 8px); background: #fff; color: var(--tx); overflow-y: auto; overscroll-behavior: contain; }
 .panel::backdrop { background: rgba(14, 34, 68, .45); }
 .panel-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .panel-cabeza h2 { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
