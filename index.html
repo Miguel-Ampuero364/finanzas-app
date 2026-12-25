@@ -3,179 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#eeede6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0e0f0d" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#003d96">
+  <meta name="color-scheme" content="light">
   <title>Finanzas</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="preload" href="fuentes/roboto.woff2" as="font" type="font/woff2" crossorigin>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Finanzas">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="styles.css">
-  <script>try { var t = localStorage.getItem('tema'); if (t === 'claro' || t === 'oscuro') document.documentElement.dataset.tema = t; } catch (e) {}</script>
 </head>
 <body>
-  <header>
-    <div class="espacios" role="group" aria-label="Espacio">
-      <button type="button" data-espacio="miguel">Miguel</button>
-      <button type="button" data-espacio="metalcorplex">METALCORPLEX</button>
+  <div id="app" class="app">
+    <div id="base" class="base">
+      <header class="banda">
+        <div class="cuentas">
+          <button type="button" class="pestana" data-espacio="miguel">Personal</button>
+          <button type="button" class="pestana" data-espacio="metalcorplex">Taller</button>
+          <button type="button" id="ir-ajustes" class="conexion"><span id="estado" role="status"></span></button>
+        </div>
+        <div id="cabecera"></div>
+      </header>
+      <main id="hoja" class="hoja"></main>
+      <nav id="barra" class="barra">
+        <button type="button" data-vista="inicio">Inicio</button>
+        <button type="button" data-vista="movs">Movimientos</button>
+        <button type="button" data-vista="deudas">Deudas</button>
+        <button type="button" id="ir-anotar" aria-label="Anotar"><span class="mas"></span></button>
+      </nav>
     </div>
-    <p id="estado" class="estado" role="status"></p>
-  </header>
-
-  <main>
-    <section id="vista-registrar" class="vista">
-      <div class="accesos" role="group" aria-label="Accesos rápidos">
-        <button type="button" class="acceso" data-acceso="gasto"><span class="acceso-icono" data-icono="baja"></span>Gasto</button>
-        <button type="button" class="acceso" data-acceso="ingreso"><span class="acceso-icono" data-icono="sube"></span>Ingreso</button>
-        <button type="button" class="acceso" data-acceso="deudas"><span class="acceso-icono" data-icono="lista"></span>Deudas</button>
-        <button type="button" class="acceso" data-acceso="resumen"><span class="acceso-icono" data-icono="grafico"></span>Resumen</button>
-      </div>
-      <form id="form-registro" autocomplete="off">
-        <div id="fijos-caja" hidden>
-          <span class="etiqueta">Fijos de la hoja: un toque llena todo</span>
-          <div id="fijos" class="chips" role="group" aria-label="Gastos e ingresos fijos"></div>
-        </div>
-        <div id="frecuentes-caja" hidden>
-          <span class="etiqueta">Frecuentes: un toque llena todo, solo revisa el monto</span>
-          <div id="frecuentes" class="chips" role="group" aria-label="Gastos frecuentes"></div>
-        </div>
-        <label>Escríbelo rápido
-          <input id="texto-rapido" type="text" placeholder="gym 180 qr    ·    + sueldo 2000" enterkeyhint="done">
-        </label>
-        <div class="fila">
-          <label>Tipo
-            <select id="tipo"><option value="gasto">Gasto</option><option value="ingreso">Ingreso</option></select>
-          </label>
-          <label>Fecha <input id="fecha" type="date" required></label>
-        </div>
-        <label>Monto (Bs) <input id="monto" type="text" inputmode="decimal" required></label>
-        <label>Descripción <input id="descripcion" type="text" maxlength="200"></label>
-        <label>Categoría <select id="categoria" required></select></label>
-        <div id="fila-gasto">
-          <div class="campo">
-            <span class="etiqueta" id="etiqueta-benef">Beneficiario</span>
-            <div id="benef-chips" class="chips" role="group" aria-labelledby="etiqueta-benef"></div>
-            <input id="beneficiario" type="text" maxlength="60" placeholder="Otro nombre" aria-label="Otro beneficiario">
-          </div>
-          <label>Método
-            <select id="metodo">
-              <option>QR</option><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option>
-            </select>
-          </label>
-        </div>
-        <button type="submit" class="principal">Guardar</button>
-        <p id="mensaje" role="status"></p>
-      </form>
-      <h2>Pendientes de subir</h2>
-      <ul id="lista-cola" class="lista"></ul>
-    </section>
-
-    <section id="vista-resumen" class="vista" hidden>
-      <div class="filtros">
-        <label class="campo-periodo">
-          <span class="sr">Período</span>
-          <select id="f-periodo"></select>
-        </label>
-        <button type="button" id="btn-exportar" class="btn" aria-label="Exportar los movimientos filtrados a CSV"></button>
-      </div>
-      <div id="f-personas" class="chips" role="group" aria-label="Beneficiario" hidden></div>
-      <div id="f-activos" class="activos" hidden></div>
-      <p id="res-aviso" class="nota" role="status"></p>
-
-      <p id="res-vacio" class="vacio" hidden>Todavía no hay movimientos para mostrar. Conecta tu hoja en Ajustes o registra el primero.</p>
-
-      <div id="res-rejilla" class="rejilla-resumen">
-        <section id="res-saldo" class="res-tarjeta saldo" aria-label="Saldo actual"></section>
-        <section id="res-kpi" class="res-tarjeta" aria-label="Totales del período"></section>
-        <section id="res-cat" class="res-tarjeta" aria-labelledby="t-cat"></section>
-        <section id="res-ben" class="res-tarjeta" aria-labelledby="t-ben"></section>
-        <section id="res-serie" class="res-tarjeta" aria-labelledby="t-serie"></section>
-        <section id="res-mov" class="res-tarjeta ancho" aria-labelledby="t-mov">
-          <div class="mov-cabecera">
-            <h2 id="t-mov">Movimientos</h2>
-            <span id="mov-cuenta" class="nota"></span>
-          </div>
-          <p class="nota">Toca un movimiento para corregirlo o borrarlo.</p>
-          <div class="mov-controles">
-            <label class="busca">
-              <span class="sr">Buscar movimientos</span>
-              <input id="f-texto" type="search" placeholder="Buscar en movimientos" autocomplete="off">
-            </label>
-            <label class="orden">
-              <span class="sr">Ordenar por</span>
-              <select id="f-orden">
-                <option value="fecha">Más recientes</option>
-                <option value="fecha-asc">Más antiguos</option>
-                <option value="monto">Mayor monto</option>
-              </select>
-            </label>
-          </div>
-          <ul id="lista-mov" class="mov"></ul>
-          <button type="button" id="mov-mas" class="btn ancho-total" hidden></button>
-        </section>
-      </div>
-    </section>
-
-    <section id="vista-deudas" class="vista" hidden>
-      <div id="contenido-deudas"></div>
-    </section>
-
-    <section id="vista-ajustes" class="vista" hidden>
-      <div id="contenido-ajustes"></div>
-      <div class="tarjeta" id="apariencia">
-        <h3>Apariencia</h3>
-        <p class="nota">Automático sigue el modo claro u oscuro de tu teléfono.</p>
-        <div id="temas" class="chips" role="group" aria-label="Tema">
-          <button type="button" class="chip" data-tema="auto" aria-pressed="false">Automático</button>
-          <button type="button" class="chip" data-tema="claro" aria-pressed="false">Claro</button>
-          <button type="button" class="chip" data-tema="oscuro" aria-pressed="false">Oscuro</button>
-        </div>
-      </div>
-      <div class="tarjeta" id="diagnostico">
-        <h3>Diagnóstico del teléfono</h3>
-        <p class="nota">Revisa si la app funciona bien en este teléfono y arma un informe para compartirlo. No incluye claves, direcciones ni los datos de tus hojas.</p>
-        <button type="button" id="btn-diagnostico" class="btn">Ejecutar diagnóstico</button>
-        <pre id="informe" hidden tabindex="0"></pre>
-        <div id="acciones-informe" class="acciones" hidden>
-          <button type="button" id="btn-copiar" class="btn">Copiar informe</button>
-          <button type="button" id="btn-probar-descarga" class="btn">Probar descarga de CSV</button>
-        </div>
-        <p id="msg-diagnostico" class="nota" role="status"></p>
-      </div>
-    </section>
-  </main>
-
-  <dialog id="dlg-mov" aria-labelledby="dlg-titulo">
-    <form id="form-mov" autocomplete="off">
-      <h2 id="dlg-titulo">Editar movimiento</h2>
-      <div class="fila">
-        <label>Fecha <input id="m-fecha" type="date" required></label>
-        <label>Monto (Bs) <input id="m-monto" type="text" inputmode="decimal" required></label>
-      </div>
-      <label>Descripción <input id="m-descripcion" type="text" maxlength="200"></label>
-      <label>Categoría <select id="m-categoria" required></select></label>
-      <div id="m-gasto">
-        <label>Beneficiario <select id="m-beneficiario"></select></label>
-        <label>Método <select id="m-metodo"></select></label>
-      </div>
-      <p id="m-mensaje" class="nota" role="status"></p>
-      <div class="acciones-dlg">
-        <button type="submit" class="principal" id="m-guardar">Guardar cambios</button>
-        <button type="button" class="btn peligro" id="m-borrar">Borrar</button>
-        <button type="button" class="btn" id="m-cancelar">Cancelar</button>
-      </div>
-    </form>
-  </dialog>
-
-  <nav>
-    <button type="button" data-vista="registrar">Registrar</button>
-    <button type="button" data-vista="resumen">Resumen</button>
-    <button type="button" data-vista="deudas">Deudas</button>
-    <button type="button" data-vista="ajustes">Ajustes</button>
-  </nav>
+    <section id="anotar" class="anotar" aria-label="Anotar" hidden></section>
+    <div id="aviso" class="aviso" role="status" hidden></div>
+  </div>
+  <dialog id="panel" class="panel"></dialog>
   <script type="module" src="app.js"></script>
 </body>
 </html>
