@@ -64,6 +64,10 @@ export function pintarAjustes(raiz, { errores, estado, esp }) {
       }
     }), pegado,
     boton('Usar lo pegado', () => {
+      if (!pegado.value.trim()) {
+        avisoPase.textContent = ESPACIOS.some((e) => api(e)) ? 'El campo está vacío. No hace falta pegar nada: esta app ya tiene su conexión.' : 'El campo está vacío. Pega primero la conexión que copiaste.';
+        return;
+      }
       try {
         const datos = JSON.parse(pegado.value.trim().replace(MARCA, ''));
         const validas = ESPACIOS.filter((e) => typeof datos[e]?.url === 'string' && typeof datos[e]?.token === 'string' && datos[e].url.startsWith('https://script.google.com/'));

@@ -4,6 +4,7 @@ import {
   ESPACIOS, almacen, alCambiar, cuenta, cola, api, filasVisibles, sincronizar,
   deshacer, corregir, borrar, marcarPagada, textoError, NOMBRES,
 } from './datos.js';
+import { ajustarAlto } from './pantalla.js';
 import { iniciarAnotar } from './anotar.js';
 import { pintarAjustes } from './ajustes.js';
 import { formatMonto, formatEntero, parseMonto, parseMontoTipeado } from './lib/money.js';
@@ -311,6 +312,8 @@ function sincronizarTodo() {
 }
 
 function iniciar() {
+  ajustarAlto();
+  window.addEventListener('resize', ajustarAlto);
   for (const b of document.querySelectorAll('[data-vista]')) {
     b.prepend(icono(b.dataset.vista));
     b.addEventListener('click', () => ir(b.dataset.vista));
