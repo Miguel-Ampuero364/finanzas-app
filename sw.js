@@ -1,30 +1,30 @@
-const VERSION = 'finanzas-v2';
+// Al publicar cambios hay que subir este número: es lo que hace que el teléfono baje la versión nueva.
+const VERSION = 'finanzas-v3';
 const ARCHIVOS = [
-  './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
-  'dom.js', 'iconos.js', 'resumen.js', 'diagnostico.js',
-  'lib/api.js', 'lib/charts.js', 'lib/dates.js', 'lib/diagnostico.js', 'lib/fijos.js', 'lib/movimientos.js', 'lib/tema.js', 'lib/exportar.js', 'lib/frecuentes.js', 'lib/money.js', 'lib/parser.js', 'lib/periodo.js',
-  'lib/queue.js', 'lib/suggest.js', 'lib/summary.js',
+  './', 'index.html', 'styles.css', 'app.js', 'anotar.js', 'ajustes.js', 'datos.js', 'dom.js', 'iconos.js', 'diagnostico.js',
+  'manifest.webmanifest', 'fuentes/roboto.woff2',
+  'lib/api.js', 'lib/dates.js', 'lib/deudas.js', 'lib/diagnostico.js', 'lib/exportar.js', 'lib/fijos.js', 'lib/frecuentes.js',
+  'lib/money.js', 'lib/movimientos.js', 'lib/queue.js', 'lib/suggest.js', 'lib/summary.js', 'lib/teclado.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
-self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS))));
+self.addEventListener('install', (e) => e.waitUntil(
+  caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((a) => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting()),
+));
 
-self.addEventListener('activate', (e) =>
-  e.waitUntil(caches.keys().then((claves) => Promise.all(claves.filter((k) => k !== VERSION).map((k) => caches.delete(k))))));
+self.addEventListener('activate', (e) => e.waitUntil(
+  caches.keys()
+    .then((claves) => Promise.all(claves.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()),
+));
 
-// Red primero (así llegan las versiones nuevas); si no hay red, lo guardado.
+// Lo guardado primero, para abrir al instante aunque la señal sea mala.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    // no-cache: siempre se pregunta al servidor si hay versión nueva (si no, el teléfono puede reusar una copia vieja hasta 10 minutos).
-    fetch(e.request, { cache: 'no-cache' })
-      .then((r) => {
-        const copia = r.clone();
-        caches.open(VERSION).then((c) => c.put(e.request, copia));
-        return r;
-      })
-      // La dirección con ?espacio=… también abre sin conexión: se busca sin la parte de la consulta.
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r ?? (e.request.mode === 'navigate' ? caches.match('./') : undefined))),
+    caches.open(VERSION)
+      .then((c) => (e.request.mode === 'navigate' ? c.match('./') : c.match(e.request, { ignoreSearch: true })))
+      .then((r) => r ?? fetch(e.request)),
   );
 });

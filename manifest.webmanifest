@@ -1,12 +1,12 @@
 {
-  "name": "Finanzas Miguel",
+  "name": "Finanzas",
   "short_name": "Finanzas",
   "lang": "es",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eeede6",
-  "theme_color": "#eeede6",
+  "background_color": "#003d96",
+  "theme_color": "#003d96",
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -21,8 +21,8 @@
   ],
   "shortcuts": [
     {
-      "name": "Registrar en Miguel",
-      "short_name": "Miguel",
+      "name": "Cuenta personal",
+      "short_name": "Personal",
       "url": "./?espacio=miguel",
       "icons": [
         {
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "name": "Registrar en METALCORPLEX",
+      "name": "Cuenta del taller",
       "short_name": "Taller",
       "url": "./?espacio=metalcorplex",
       "icons": [
