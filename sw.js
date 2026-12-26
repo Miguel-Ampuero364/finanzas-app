@@ -1,10 +1,10 @@
 // Al publicar cambios hay que subir este número: es lo que hace que el teléfono baje la versión nueva.
-const VERSION = 'finanzas-v4';
+const VERSION = 'finanzas-v5';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'app.js', 'anotar.js', 'ajustes.js', 'datos.js', 'dom.js', 'pantalla.js', 'iconos.js', 'diagnostico.js',
   'manifest.webmanifest', 'fuentes/roboto.woff2',
-  'lib/api.js', 'lib/dates.js', 'lib/deudas.js', 'lib/diagnostico.js', 'lib/exportar.js', 'lib/fijos.js', 'lib/frecuentes.js',
-  'lib/money.js', 'lib/movimientos.js', 'lib/queue.js', 'lib/suggest.js', 'lib/summary.js', 'lib/teclado.js',
+  'lib/api.js', 'lib/dates.js', 'lib/deudas.js', 'lib/diagnostico.js', 'lib/exportar.js', 'lib/fijos.js', 'lib/frase.js', 'lib/frecuentes.js',
+  'lib/money.js', 'lib/movimientos.js', 'lib/palabras.js', 'lib/queue.js', 'lib/suggest.js', 'lib/summary.js', 'lib/teclado.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
