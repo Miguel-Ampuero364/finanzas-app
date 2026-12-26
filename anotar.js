@@ -6,7 +6,7 @@ import { pulsar, valorDe, verMonto } from './lib/teclado.js';
 import { formatMonto, parseMonto } from './lib/money.js';
 import { hoyIso, isoAFecha, nombreMes } from './lib/dates.js';
 import { nombreCorto, ordenarCategorias } from './lib/summary.js';
-import { CATEGORIA_PRESTAMO_TALLER } from './lib/deudas.js';
+import { CATEGORIA_PRESTAMO_TALLER, esPagoDeDeuda, leerDeudas } from './lib/deudas.js';
 import { fijosParaMostrar } from './lib/fijos.js';
 import { frecuentes, nombresPersonas } from './lib/frecuentes.js';
 import { interpretar, palabraClave } from './lib/frase.js';
@@ -53,10 +53,21 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
     const { config, filas } = cuenta(e);
     return nombresPersonas(config?.beneficiarios, config?.beneficiarios?.length ? [] : filas.gastos);
   };
+  const pagaDeuda = () => tipo() === 'gasto' && esPagoDeDeuda(esp(), { categoria: cat() });
+  const acreedores = () => [...new Set(leerDeudas(cuenta(esp()).deudas).filter((d) => !d.aFavor).map((d) => d.quien))];
+  // Al pagar una deuda, primero las personas a las que se les debe.
+  const personasPosibles = () => {
+    const lista = personasDe(esp());
+    if (!pagaDeuda()) return lista;
+    const primero = acreedores();
+    return [...(persona() ? [] : ['']), ...primero, ...lista.filter((x) => !canonizar(x, primero))];
+  };
   // En el taller, la persona de la última vez que se usó esa categoría; en la personal, la primera de la lista.
   function persona() {
     const lista = personasDe(esp());
     if (mano.persona ?? F.persona) return mano.persona ?? F.persona;
+    // Un pago a la persona equivocada baja otra deuda: si hay más de una posible, se pregunta.
+    if (pagaDeuda()) return acreedores().length === 1 ? acreedores()[0] : '';
     const ultima = esp() === 'metalcorplex' && cat() ? [...cuenta(esp()).filas.gastos].reverse().find((f) => f.categoria === cat()) : null;
     return canonizar(ultima?.beneficiario ?? '', lista) ?? lista[0] ?? '';
   }
@@ -154,18 +165,19 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
     const gasto = tipo() === 'gasto';
     poner(partes.opciones,
       el('label', { class: 'opcion' }, el('span', { 'aria-hidden': 'true' }, textoFecha()), el('input', { type: 'date', 'aria-label': 'Fecha', value: fecha(), onclick: (e) => { try { e.target.showPicker(); } catch { /* el teléfono lo abre solo */ } }, onchange: (e) => { mano.fecha = e.target.value || hoyIso(); pintar(); } })),
-      gasto && selector('Para quién', persona(), personasDe(esp()), (v) => { mano.persona = v; pintar(); }),
+      gasto && selector('Para quién', persona(), personasPosibles(), (v) => { mano.persona = v; pintar(); }),
       gasto && selector('Forma de pago', metodo(), METODOS, (v) => { mano.metodo = v; pintar(); }),
       gasto && esp() === 'miguel' && categoriaDelTaller() && el('button', { type: 'button', class: 'pago', 'aria-pressed': String(pago()), onclick: () => { mano.pago = !pago(); pintar(); } }, el('span', {}, 'Pagó el taller')));
 
-    const listo = valorDe(montoTexto()) > 0 && cat();
+    const faltaPersona = pagaDeuda() && !persona();
+    const listo = valorDe(montoTexto()) > 0 && cat() && !faltaPersona;
     partes.guardar.disabled = !listo;
-    partes.guardar.textContent = listo ? 'Guardar' : valorDe(montoTexto()) > 0 ? 'Elige una categoría' : 'Escribe el monto';
+    partes.guardar.textContent = listo ? 'Guardar' : valorDe(montoTexto()) > 0 ? (cat() ? 'Elige a quién le pagas' : 'Elige una categoría') : 'Escribe el monto';
   }
 
   function guardar() {
     const monto = valorDe(montoTexto());
-    if (!(monto > 0) || !cat()) return;
+    if (!(monto > 0) || !cat() || (pagaDeuda() && !persona())) return;
     const gasto = tipo() === 'gasto';
     const doble = pago();
     const texto = descripcion();
