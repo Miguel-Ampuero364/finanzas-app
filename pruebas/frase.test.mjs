@@ -12,6 +12,30 @@ const ctx = (mas = {}) => ({
   },
   ...mas,
 });
+const conDeudas = () => {
+  const c = ctx();
+  c.cuentas.miguel.gasto.push('Pago de deuda');
+  c.cuentas.metalcorplex.ingreso.push('Préstamo recibido', 'Cambio de dólares', 'Cobro de deudas');
+  c.cuentas.metalcorplex.personas.push('Banco Unión', 'QR Crédito');
+  return c;
+};
+for (const [frase, esp, tipo, monto, categoria, persona] of [
+  ['pagué deuda a mamá 200', undefined, undefined, 200, 'Pago de deuda', 'Mamá'],
+  ['pago de deuda mamá 200', undefined, undefined, 200, 'Pago de deuda', 'Mamá'],
+  ['cuota préstamo 300', undefined, undefined, 300, 'Pago de deuda', undefined],
+  ['cuota banco unión 900 taller', 'metalcorplex', undefined, 900, 'Prestamo', 'Banco Unión'],
+  ['pagué deuda a banco unión 900 taller', 'metalcorplex', undefined, 900, 'Prestamo', 'Banco Unión'],
+  ['qr crédito 500 taller', 'metalcorplex', undefined, 500, 'Prestamo', 'QR Crédito'],
+  ['cobré deuda 500 taller', 'metalcorplex', 'ingreso', 500, 'Cobro de deudas', undefined],
+  ['me pagaron lo que me debían 500 taller', 'metalcorplex', 'ingreso', 500, 'Cobro de deudas', undefined],
+  ['me prestaron 1000 taller', 'metalcorplex', 'ingreso', 1000, 'Préstamo recibido', undefined],
+  ['cambio de dólares 700 taller', 'metalcorplex', 'ingreso', 700, 'Cambio de dólares', undefined],
+  ['cambié 100 dólares 700 bs taller', 'metalcorplex', 'ingreso', 700, 'Cambio de dólares', undefined],
+]) test(`deudas y dólares: ${frase}`, () => {
+  const r = interpretar(frase, conDeudas());
+  assert.deepEqual([r.esp, r.tipo, r.monto, r.categoria, r.persona], [esp, tipo, monto, categoria, persona]);
+});
+
 const casos = [
   ['45 gasolina taller', { esp: 'metalcorplex', monto: 45, descripcion: 'Gasolina', categoria: 'Auto' }],
   ['cuarenta y cinco bolivianos de gasolina del taller', { esp: 'metalcorplex', monto: 45, descripcion: 'Gasolina', categoria: 'Auto' }],
