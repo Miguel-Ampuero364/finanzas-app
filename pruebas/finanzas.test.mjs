@@ -11,7 +11,16 @@ const g = (fecha, categoria, monto, descripcion = '') => ({ fecha, categoria, mo
 
 test('los préstamos recibidos no cuentan como ingreso', () => {
   const r = resumenMes({ gastos: [g('02/10/2026', 'Ropa', '1.200,50')], ingresos: [g('01/10/2026', 'Sueldo', '1.000,00'), g('03/10/2026', 'Préstamo recibido', '500,00')] }, {}, '2026-10');
-  assert.deepEqual([r.entro, r.salio, r.resto, r.prestado], [1000, 1200.5, -200.5, 500]);
+  assert.deepEqual([r.entro, r.salio, r.resto, r.sinSerIngreso.total], [1000, 1200.5, -200.5, 500]);
+});
+test('dólares, cobros y devoluciones no son ingreso; pagar deudas o prestar no es gasto', () => {
+  const r = resumenMes({
+    gastos: [g('02/10/2026', 'Auto', '100,00'), g('02/10/2026', 'Prestamo', '40,00'), g('02/10/2026', 'Préstamo a Miguel', '30,00'), g('02/10/2026', 'Pago de deuda', '20,00')],
+    ingresos: [g('01/10/2026', 'Venta de Maquinaria', '500,00'), g('01/10/2026', 'Cambio de dólares', '900,00'), g('01/10/2026', 'Cobro de deudas', '80,00'), g('01/10/2026', 'Devolución de Miguel', '7,00')],
+  }, {}, '2026-10');
+  assert.deepEqual([r.entro, r.salio, r.sinSerIngreso.total, r.sinSerGasto.total], [500, 100, 987, 90]);
+  assert.deepEqual(r.categorias.map((c) => c.nombre), ['Auto']);
+  assert.deepEqual(r.sinSerIngreso.partes[0], { nombre: 'cambio de dólares', total: 900 });
 });
 test('cada mes cuenta solo lo suyo', () => {
   const r = resumenMes({ gastos: [g('30/09/2026', 'Ropa', '10,00')], ingresos: [] }, {}, '2026-10');
@@ -50,6 +59,21 @@ test('deudas: junta por persona, separa a favor y salta las pagadas y las de sal
     { tab: 'C', estadoCol: 'Estado', pagado: 'Cobrado', filas: [{ fila: 2, valores: { Cliente: 'Eva', Concepto: 'venta', 'Monto (Bs)': '70,00', Estado: 'Pendiente' } }] },
   ]);
   assert.deepEqual(d.map((x) => [x.quien, x.monto, x.aFavor]), [['Ana', 1500, false], ['Luis', 20, true], ['Eva', 70, true]]);
+});
+const deuda = (Persona, m, Saldo) => ({ fila: 2, valores: { Persona, Tipo: 'Yo debo', 'Monto (Bs)': m, Estado: 'Pendiente', ...(Saldo === undefined ? {} : { 'Saldo Pendiente (Bs)': Saldo }) } });
+const pago = (beneficiario, monto, pendiente) => ({ ...g('05/10/2026', 'Pago de deuda', monto), beneficiario, pendiente });
+test('sin saldo en la hoja, los pagos bajan primero la deuda más vieja', () => {
+  const [d] = leerDeudas([{ tab: 'A', filas: [deuda('Ana', '1.000,00'), deuda('Ana', '1.000,00'), deuda('Ana', '500,00')] }], [pago('ana', '1.200,00'), pago('Luis', '50,00')]);
+  assert.deepEqual([d.monto, d.partes.map((p) => p.monto)], [1300, [800, 500]]);
+});
+test('con saldo en la hoja solo se descuentan los pagos por subir', () => {
+  const d = leerDeudas([{ tab: 'A', filas: [deuda('Ana', '1.000,00', '0,00'), deuda('Ana', '1.000,00', '800,00')] }], [pago('Ana', '1.200,00'), pago('Ana', '300,00', true)]);
+  assert.deepEqual(d.map((x) => x.monto), [500]);
+});
+test('una deuda pagada por completo desaparece y lo que me deben no baja con mis pagos', () => {
+  const aFavor = { fila: 3, valores: { Persona: 'Ana', Tipo: 'Me deben', 'Monto (Bs)': '70,00' } };
+  const d = leerDeudas([{ tab: 'A', filas: [deuda('Ana', '100,00'), aFavor] }], [pago('Ana', '100,00')]);
+  assert.deepEqual(d.map((x) => [x.monto, x.aFavor]), [[70, true]]);
 });
 test('saldo con el taller', () => {
   assert.equal(saldoConTaller({ gastos: [], ingresos: [] }), null);

@@ -2,7 +2,7 @@ import { el, poner } from './dom.js';
 import { icono } from './iconos.js';
 import {
   ESPACIOS, almacen, alCambiar, cuenta, cola, api, filasVisibles, sincronizar,
-  deshacer, corregir, borrar, marcarPagada, textoError, NOMBRES,
+  anotar, deshacer, corregir, borrar, marcarPagada, textoError, NOMBRES,
 } from './datos.js';
 import { ajustarAlto } from './pantalla.js';
 import { iniciarAnotar } from './anotar.js';
@@ -10,9 +10,9 @@ import { pintarAjustes } from './ajustes.js';
 import { formatMonto, formatEntero, parseMonto, parseMontoTipeado } from './lib/money.js';
 import { claveMes, claveMesDe, parseFecha, nombreMes, hoyIso, isoAFecha, fechaAIso } from './lib/dates.js';
 import { resumenMes, mesesConDatos, ultimoMesConGastos, unirMovimientos, buscarFilas, porDia, montoDe, nombreCorto } from './lib/summary.js';
-import { leerDeudas, saldoConTaller, CATEGORIA_PRESTAMO_TALLER } from './lib/deudas.js';
+import { leerDeudas, saldoConTaller, esPagoDeDeuda, CATEGORIA_PAGO, CATEGORIA_PRESTAMO_TALLER } from './lib/deudas.js';
 import { nombresPersonas } from './lib/frecuentes.js';
-import { normalizar } from './lib/suggest.js';
+import { canonizar, normalizar } from './lib/suggest.js';
 
 const CORTA = 6;
 const POR_PAGINA = 60;
@@ -60,6 +60,7 @@ function pintarEstado() {
   if ($('estado').textContent !== texto) $('estado').textContent = texto;
 }
 
+const enLista = (partes) => (partes.length === 1 ? partes[0].nombre : partes.map((p) => `${p.nombre} ${formatEntero(p.total)}`).join(', '));
 const titulo = (texto) => el('h1', {}, texto);
 
 function pintarInicio() {
@@ -88,8 +89,8 @@ function pintarInicio() {
     !r.hayGastos && !api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, `Conecta la hoja de tu cuenta ${NOMBRES[S.esp].toLowerCase()} para ver tus gastos.`), el('button', { type: 'button', class: 'enlace', onclick: () => ir('ajustes') }, 'Conectar')),
     !r.hayGastos && api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, 'Toca + para anotar un gasto.'), ultimo && ultimo !== S.mes && el('button', { type: 'button', class: 'enlace', onclick: () => { S.mes = ultimo; pintar(); } }, `Ver ${nombreMesAnio(ultimo)}`)),
     visibles.some((c) => c.exceso) && nota('En rojo, lo que pasó de tu presupuesto.'),
-    esPersonal() && r.prestado > 0 && nota(`Aparte, te prestaron ${bs(r.prestado)}. No cuenta como ingreso.`),
-    !esPersonal() && r.dolares > 0 && nota(`Incluye ${bs(r.dolares)} que entraron por cambiar dólares.`));
+    r.sinSerIngreso.total > 0 && nota(`Aparte entraron ${bs(r.sinSerIngreso.total)} que no son ingreso: ${enLista(r.sinSerIngreso.partes)}.`),
+    r.sinSerGasto.total > 0 && nota(`Aparte salieron ${bs(r.sinSerGasto.total)} que no son gasto: ${enLista(r.sinSerGasto.partes)}.`));
 }
 
 function barra(dentro, fuera, total) {
@@ -136,7 +137,7 @@ function pintarLista() {
 }
 
 function pintarDeudas() {
-  const deudas = leerDeudas(cuenta(S.esp).deudas);
+  const deudas = leerDeudas(cuenta(S.esp).deudas, filasVisibles(S.esp).gastos.filter((f) => esPagoDeDeuda(S.esp, f)));
   const neto = esPersonal() ? saldoConTaller(filasVisibles('metalcorplex')) : null;
   if (neto) deudas.push({ quien: 'Taller', aFavor: neto < 0, monto: Math.abs(neto), detalle: neto > 0 ? 'Gastos que pagó por ti' : 'Te debe: le devolviste de más', partes: [] });
   const total = deudas.filter((d) => !d.aFavor).reduce((t, d) => t + d.monto, 0);
@@ -145,7 +146,7 @@ function pintarDeudas() {
     ...deudas.map((d) => el(d.partes.length ? 'button' : 'div', { type: d.partes.length ? 'button' : null, class: 'movimiento', onclick: d.partes.length ? () => abrirDeuda(d) : null },
       el('span', { class: 'que' }, d.quien, el('small', {}, d.partes.length && d.aFavor ? `Te debe: ${d.detalle}` : d.detalle)),
       el('span', { class: d.aFavor ? 'monto suma' : 'monto' }, (d.aFavor ? '+' : '') + formatMonto(d.monto)))),
-    esPersonal() && el('p', { class: 'nota' }, 'Los préstamos van aquí y no cuentan como ingreso.'));
+    esPersonal() && el('p', { class: 'nota' }, 'Los préstamos van aquí: no cuentan como ingreso, y pagarlos no cuenta como gasto.'));
 }
 
 // ---- Panel inferior: detalle, corrección y deudas ----
@@ -235,12 +236,41 @@ function abrirMovimiento(f) {
       botonDoble('Borrar', 'Toca otra vez para borrarlo de tu hoja', 'enlace peligro', () => terminar(() => borrar(esp, f), 'Movimiento borrado')))));
 }
 
+// Pagar una parte o todo. Queda anotado como movimiento y el saldo baja solo.
+function formularioPago(esp, d) {
+  const categoria = canonizar(CATEGORIA_PAGO[esp], cuenta(esp).config?.categoriasGasto ?? []);
+  if (!categoria) return null;
+  const propio = esp === 'miguel';
+  const campo = (nombre, control) => el('label', { class: 'campo' }, nombre, control);
+  // En el taller la cuota del banco incluye intereses, así que no se propone un monto ni se limita al saldo.
+  const monto = el('input', { type: 'text', inputmode: 'decimal', value: propio ? String(d.monto).replace('.', ',') : '' });
+  const fecha = el('input', { type: 'date', value: hoyIso() });
+  const metodo = el('select', {}, ...opciones(METODOS, 'QR'));
+  const mensaje = el('p', { class: 'mensaje', role: 'status' });
+  const guardar = (e) => {
+    e.preventDefault();
+    const valor = Math.round(parseMontoTipeado(monto.value) * 100) / 100;
+    if (!(valor > 0) || valor > 10000000) { mensaje.textContent = 'Escribe un monto mayor que 0.'; return; }
+    if (propio && valor > d.monto) { mensaje.textContent = `Debes Bs ${formatMonto(d.monto)}. El pago no puede ser mayor.`; return; }
+    if (!fecha.value) { mensaje.textContent = 'Elige una fecha.'; return; }
+    const refs = anotar([{ esp, entrada: { tipo: 'gasto', fecha: isoAFecha(fecha.value), categoria, beneficiario: d.quien, descripcion: `Pago a ${d.quien}`, monto: valor, metodo: metodo.value } }]);
+    panel.close();
+    avisarTexto(`Pago anotado: Bs ${formatMonto(valor)} a ${d.quien}`, () => alDeshacer(refs));
+  };
+  return el('form', { autocomplete: 'off', onsubmit: guardar },
+    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(d.monto)}`), el('small', {}, 'saldo pendiente')),
+    el('div', { class: 'par' }, campo('Pago (Bs)', monto), campo('Fecha', fecha)), campo('Forma de pago', metodo),
+    !propio && el('p', { class: 'nota' }, 'Si la cuota incluye intereses, el saldo real será algo mayor. Corrígelo en la hoja cuando el banco te lo confirme.'),
+    mensaje, el('div', { class: 'acciones' }, el('button', { type: 'submit', class: 'principal' }, 'Anotar pago')));
+}
+
 function abrirDeuda(d) {
   const esp = S.esp;
   const mensaje = el('p', { class: 'mensaje', role: 'status' });
-  abrirPanel(d.quien, ...d.partes.map(({ tabla, fila }) => el('div', { class: 'deuda' },
+  const alCerrarse = d.aFavor ? '' : ' sin anotar un pago';
+  abrirPanel(d.quien, !d.aFavor && formularioPago(esp, d), ...d.partes.map(({ tabla, fila }) => el('div', { class: 'deuda' },
     el('dl', {}, ...Object.entries(fila.valores).filter(([, v]) => String(v ?? '').trim()).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, String(v))])),
-    tabla.editable && el('div', { class: 'acciones' }, botonDoble(`Marcar como ${String(tabla.pagado).toLowerCase()}`, 'Toca otra vez para confirmar', 'enlace', async (b) => {
+    tabla.editable && el('div', { class: 'acciones' }, botonDoble(`Marcar como ${String(tabla.pagado).toLowerCase()}${alCerrarse}`, 'Toca otra vez para confirmar', 'enlace', async (b) => {
       b.disabled = true;
       const error = await marcarPagada(esp, tabla, fila);
       if (error) { b.disabled = false; mensaje.textContent = textoError(error); return; }

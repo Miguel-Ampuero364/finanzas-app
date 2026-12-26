@@ -3,6 +3,7 @@ import { crearApi, ErrorDeRed } from './lib/api.js';
 import { crearCola, nuevoId, enviarPendientes } from './lib/queue.js';
 import { filaNueva, conAgregado, conEdicion, conBorrado, esperadoDe } from './lib/movimientos.js';
 import { formatMonto, parseMonto } from './lib/money.js';
+import { esPagoDeDeuda } from './lib/deudas.js';
 
 const LIMITE_FILAS = 1000;
 export const ESPACIOS = ['miguel', 'metalcorplex'];
@@ -90,7 +91,9 @@ const guardarFilas = (esp, filas) => { guardarJson(`cache:${esp}:filas`, filas);
 async function subir(esp, puente) {
   let releer = false;
   const envio = await enviarPendientes(cola(esp), puente, (entrada, r) => {
-    if (!r.fila) { releer = true; return; }
+    // Un pago baja el saldo de la deuda en la hoja: hay que volver a leerlo.
+    if (!r.fila || esPagoDeDeuda(esp, entrada)) releer = true;
+    if (!r.fila) return;
     enviadas.set(entrada.id, { esp, tipo: entrada.tipo, fila: r.fila });
     guardarFilas(esp, conAgregado(cuentas[esp].filas, entrada.tipo, filaNueva(entrada, r.fila)));
   });
@@ -160,6 +163,8 @@ function quitarFila(esp, tipo, fila) {
   }
 }
 
+const releerSiEsPago = (esp, ...filas) => { if (filas.some((f) => esPagoDeDeuda(esp, f))) sincronizar(esp); };
+
 // Devuelve null si se deshizo, o el código del error.
 export function deshacer({ esp, id, entrada }) {
   return enTurno(esp, async () => {
@@ -168,7 +173,7 @@ export function deshacer({ esp, id, entrada }) {
     const lista = cuentas[esp].filas[entrada.tipo === 'gasto' ? 'gastos' : 'ingresos'];
     const fila = donde && lista.find((f) => f.fila === donde.fila);
     if (!fila || !mismaFila(fila, entrada)) return 'fila';
-    return cambiar(esp, (p) => p.borrar(entrada.tipo, fila.fila, esperadoDe(fila)), () => quitarFila(esp, entrada.tipo, fila.fila));
+    return cambiar(esp, (p) => p.borrar(entrada.tipo, fila.fila, esperadoDe(fila)), () => { quitarFila(esp, entrada.tipo, fila.fila); releerSiEsPago(esp, entrada); });
   });
 }
 
@@ -185,10 +190,10 @@ async function cambiar(esp, llamada, aplicar) {
 
 export const corregir = (esp, f, entrada) => enTurno(esp, () => cambiar(
   esp, (p) => p.actualizar(f.tipo, f.fila, esperadoDe(f), entrada),
-  () => guardarFilas(esp, conEdicion(cuentas[esp].filas, f.tipo, f.fila, filaNueva(entrada, f.fila))),
+  () => { guardarFilas(esp, conEdicion(cuentas[esp].filas, f.tipo, f.fila, filaNueva(entrada, f.fila))); releerSiEsPago(esp, f, entrada); },
 ));
 export const borrar = (esp, f) => enTurno(esp, () => cambiar(
-  esp, (p) => p.borrar(f.tipo, f.fila, esperadoDe(f)), () => quitarFila(esp, f.tipo, f.fila),
+  esp, (p) => p.borrar(f.tipo, f.fila, esperadoDe(f)), () => { quitarFila(esp, f.tipo, f.fila); releerSiEsPago(esp, f); },
 ));
 export const marcarPagada = (esp, tabla, fila) => enTurno(esp, () => cambiar(
   esp, (p) => p.marcarDeuda(tabla.tab, fila.fila, fila.valores), () => sincronizar(esp),
