@@ -49,6 +49,9 @@ small { font-size: 13px; color: var(--sub); font-weight: 400; }
 
 /* ---- Inicio ---- */
 .en-que { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.por { font-size: 14px; }
+.por .pestana { color: var(--sub); }
+.por .pestana[aria-pressed="true"] { color: var(--cuenta); }
 .mes { position: relative; display: inline-flex; align-items: center; color: var(--cuenta); }
 .mes select, .opcion select, .opcion input { position: absolute; inset: -12px 0; width: 100%; min-width: 44px; height: 44px; opacity: 0; font-size: 16px; cursor: pointer; }
 .mes:focus-within, .opcion:focus-within { outline: 2px solid var(--cuenta); outline-offset: 2px; border-radius: 4px; }
@@ -85,6 +88,9 @@ input::placeholder { color: var(--sub); opacity: 1; }
 .principal { width: 100%; min-height: 50px; border-radius: 25px; background: var(--accion); color: var(--tx); font-weight: 500; }
 .principal:disabled { background: var(--suave); color: var(--sub); }
 .deuda { padding: 12px 0; border-bottom: 1px solid var(--linea); }
+.cuota { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; gap: 12px; align-items: center; min-height: 36px; font-size: 14px; }
+.cuota small { text-align: right; }
+.deuda dl { margin-top: 16px; }
 .deuda dt { font-size: 13px; color: var(--sub); }
 .deuda dd { margin-bottom: 8px; overflow-wrap: anywhere; }
 

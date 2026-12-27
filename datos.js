@@ -21,6 +21,8 @@ export const ERRORES = {
   fila: 'Esa fila ya no existe en la hoja.',
   accion: 'La conexión de esta cuenta es de una versión anterior y no sabe hacer eso.',
   red: 'Sin conexión. Inténtalo cuando tengas señal.',
+  existe: 'Ya hay una deuda pendiente con ese nombre. Ponle otro, por ejemplo con un 2 al final.',
+  columna: 'A la pestaña de deudas de tu hoja le falta una columna.',
   config: 'Conecta esta cuenta en Ajustes.',
 };
 export const textoError = (codigo) => ERRORES[codigo] ?? 'La hoja respondió con un error.';
@@ -198,6 +200,17 @@ export const borrar = (esp, f) => enTurno(esp, () => cambiar(
 ));
 export const marcarPagada = (esp, tabla, fila) => enTurno(esp, () => cambiar(
   esp, (p) => p.marcarDeuda(tabla.tab, fila.fila, fila.valores), () => sincronizar(esp),
+));
+// Primero la deuda en la hoja; solo si se guardó se anotan los movimientos que la acompañan.
+export async function crearDeuda(esp, deuda, movimientos) {
+  const error = await enTurno(esp, () => cambiar(esp, (p) => p.crearDeuda(deuda), () => {}));
+  if (error) return error;
+  if (movimientos.length) anotar(movimientos.map((entrada) => ({ esp, entrada })));
+  sincronizar(esp);
+  return null;
+}
+export const borrarDeuda = (esp, tabla, fila) => enTurno(esp, () => cambiar(
+  esp, (p) => p.borrarDeuda(tabla.tab, fila.fila, fila.valores), () => { sincronizar(esp); },
 ));
 export const quitarDeCola = (esp, id) => { cola(esp).quitar(id); avisar(); };
 export const textoCola = (e) => `${e.descripcion || e.categoria.trim()}, Bs ${formatMonto(e.monto)}`;

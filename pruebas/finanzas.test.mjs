@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { resumenMes, porDia, nombreCorto, ordenarCategorias, principales, buscarFilas, mesesConDatos } from '../lib/summary.js';
 import { alDia, nombreNuevo } from '../lib/renombradas.js';
 import { crearCola, enviarPendientes } from '../lib/queue.js';
-import { leerDeudas, saldoConTaller } from '../lib/deudas.js';
+import { leerDeudas, repartirCuotas, saldoConTaller } from '../lib/deudas.js';
 import { pulsar, valorDe, verMonto } from '../lib/teclado.js';
-import { parseFecha, fechaAIso } from '../lib/dates.js';
+import { parseFecha, fechaAIso, sumarMeses } from '../lib/dates.js';
 import { formatEntero } from '../lib/money.js';
 
 const g = (fecha, categoria, monto, descripcion = '') => ({ fecha, categoria, monto, descripcion, beneficiario: 'Yo' });
@@ -117,4 +117,25 @@ test('lo que esperaba sin conexión sube con el nombre nuevo', async () => {
   const subidas = [];
   await enviarPendientes(c, { agregar: async (e) => (e.categoria.includes(':') ? { ok: true } : { error: 'categoria' }) }, (e) => subidas.push(e.categoria), (e) => nombreNuevo('miguel', e.tipo, e.categoria));
   assert.deepEqual([subidas, c.lista().map((e) => [e.id, e.rechazo])], [['Transporte: Mantenimiento'], [['2', 'categoria']]]);
+});
+
+test('por persona: agrupa sin mirar mayúsculas, no cuenta pagos de deuda y suma lo mismo que las categorías', () => {
+  const de = (beneficiario, categoria, monto) => ({ ...g('02/10/2026', categoria, monto), beneficiario });
+  const r = resumenMes({ gastos: [de('Yo', 'Ropa', '100,00'), de('yo ', 'Auto', '20,50'), de('Ana', 'Ropa', '30,00'), de('', 'Ropa', '5,00'), de('Ana', 'Pago de deuda', '900,00')], ingresos: [] }, {}, '2026-10');
+  assert.deepEqual(r.personas.map((p) => [p.nombre, p.total, p.categorias.length]), [['Yo', 120.5, 2], ['Ana', 30, 1], ['Sin asignar', 5, 1]]);
+  assert.equal(r.personas.reduce((a, p) => a + p.total, 0), r.salio);
+});
+test('sumar meses pasa el 31 al último día y cambia de año', () => {
+  assert.deepEqual([sumarMeses('31/01/2027', 1), sumarMeses('31/01/2027', 2), sumarMeses('15/12/2026', 1), sumarMeses('29/02/2028', 12), sumarMeses('', 1)], ['28/02/2027', '31/03/2027', '15/01/2027', '28/02/2029', null]);
+});
+test('las cuotas suman el total: la última lleva los centavos', () => {
+  assert.deepEqual(repartirCuotas(100, 3, '01/01/2027').map((c) => c.monto), [33.33, 33.33, 33.34]);
+  assert.deepEqual(repartirCuotas(446.4, 4, '01/01/2027').map((c) => c.monto), [111.6, 111.6, 111.6, 111.6]);
+});
+test('una deuda en cuotas dice cuál toca, también con un pago a medias', () => {
+  const con = (saldo, extra = {}) => leerDeudas([{ tab: 'Deudas y Préstamos', estadoCol: 'Estado', pagado: 'Pagado', filas: [{ fila: 2, valores: { Persona: 'Tienda', Tipo: 'Yo debo', 'Monto (Bs)': '400,00', Estado: 'Pendiente', 'Saldo Pendiente (Bs)': saldo, Cuotas: '4', 'Primera cuota': '31/01/2027', ...extra } }] }])[0];
+  assert.equal(con('400,00').siguiente.numero, 1);
+  assert.deepEqual(con('250,00').siguiente, { numero: 2, monto: 100, fecha: '28/02/2027', falta: 50 });
+  assert.equal(con('400,00', { Cuotas: '' }).siguiente, null);
+  assert.equal(con('400,00', { 'Primera cuota': '' }).siguiente.fecha, null);
 });
