@@ -5,6 +5,8 @@ import {
   anotar, deshacer, corregir, borrar, marcarPagada, crearDeuda, borrarDeuda, textoError, NOMBRES,
 } from './datos.js';
 import { ajustarAlto } from './pantalla.js';
+import { dona } from './dona.js';
+import { partes, porciento, OTRAS } from './lib/partes.js';
 import { iniciarAnotar } from './anotar.js';
 import { pintarAjustes } from './ajustes.js';
 import { formatMonto, formatEntero, parseMonto, parseMontoTipeado } from './lib/money.js';
@@ -15,7 +17,6 @@ import { nombresPersonas } from './lib/frecuentes.js';
 import { canonizar, normalizar } from './lib/suggest.js';
 import { nuevoId } from './lib/queue.js';
 
-const CORTA = 6;
 const POR_PAGINA = 60;
 const METODOS = ['QR', 'Efectivo', 'Tarjeta', 'Transferencia'];
 const $ = (id) => document.getElementById(id);
@@ -32,7 +33,7 @@ function espacioInicial() {
   const pedido = new URLSearchParams(location.search).get('espacio') ?? almacen.getItem('espacio');
   return ESPACIOS.includes(pedido) ? pedido : 'miguel';
 }
-const S = { esp: espacioInicial(), vista: 'inicio', mes: claveMesDe(new Date()), todas: false, por: 'categoria', busca: '', visibles: POR_PAGINA };
+const S = { esp: espacioInicial(), vista: 'inicio', mes: claveMesDe(new Date()), todas: false, parte: null, por: 'categoria', busca: '', visibles: POR_PAGINA };
 let ultimaSync = 0;
 
 const esPersonal = () => S.esp === 'miguel';
@@ -74,28 +75,39 @@ function pintarInicio() {
     : esPersonal() ? `Te ${actual ? 'quedan' : 'quedaron'} ${bs(r.resto)}` : `Entraron ${bs(r.resto)} más de lo que salió`;
   poner($('cabecera'), titulo(titular), el('p', { class: 'totales' }, el('span', {}, `Entró ${bs(r.entro)}`), el('span', {}, `Salió ${bs(r.salio)}`)));
 
-  const selector = el('select', { 'aria-label': 'Mes', onchange: (e) => { S.mes = e.target.value; S.todas = false; pintar(); $('hoja').scrollTop = 0; } },
+  const selector = el('select', { 'aria-label': 'Mes', onchange: (e) => { S.mes = e.target.value; S.todas = false; S.parte = null; pintar(); $('hoja').scrollTop = 0; } },
     ...[...new Set([...mesesConDatos(filas), S.mes])].sort().reverse().map((m) => el('option', { value: m, selected: m === S.mes }, nombreMesAnio(m))));
   const personas = S.por === 'persona';
   const lista = personas ? r.personas : r.categorias;
-  const mayor = lista[0]?.total ?? 1;
-  const visibles = S.todas ? lista : lista.slice(0, CORTA);
-  const pestana = (por, texto) => el('button', { type: 'button', class: 'pestana', 'aria-pressed': String(S.por === por), onclick: () => { S.por = por; S.todas = false; pintar(); } }, texto);
+  const trozos = partes(lista);
+  const elegida = trozos.find((p) => p.clave === S.parte) ?? trozos[0];
+  const visibles = trozos.flatMap((p) => (p.clave === OTRAS && S.todas ? [p, ...p.resto] : [p]));
+  const pestana = (por, texto) => el('button', { type: 'button', class: 'pestana', 'aria-pressed': String(S.por === por), onclick: () => { S.por = por; S.todas = false; S.parte = null; pintar(); } }, texto);
   const ultimo = ultimoMesConGastos(filas);
   const nota = (t) => el('p', { class: 'nota' }, t);
   poner($('hoja'),
     el('h2', { class: 'en-que' }, personas ? 'Para quién fue en ' : 'En qué se fue en ', el('span', { class: 'mes' }, el('span', { 'aria-hidden': 'true' }, nombreMesAnio(S.mes)), icono('bajar', 18), selector)),
     r.hayGastos && el('div', { class: 'tipos por' }, pestana('categoria', 'Por categoría'), pestana('persona', 'Por persona')),
-    ...visibles.map((c) => el('button', {
-      type: 'button', class: 'categoria', onclick: () => (personas ? abrirPersona(c.clave) : abrirCategoria(c.clave)),
-      'aria-label': `${c.nombre}, ${bs(c.total)}${c.exceso ? `, ${bs(c.exceso)} más que tu presupuesto` : ''}. Ver detalle`,
-    }, el('span', { class: 'linea' }, el('span', {}, c.nombre), el('span', { class: 'monto' }, formatEntero(c.total))), barra(c.total - (c.exceso ?? 0), c.exceso ?? 0, mayor))),
-    lista.length > CORTA && el('button', { type: 'button', class: 'enlace', onclick: () => { S.todas = !S.todas; pintar(); } }, S.todas ? 'Ver menos' : `Ver las ${lista.length} ${personas ? 'personas' : 'categorías'}`),
+    elegida && dona(trozos, elegida, (p) => { S.parte = p.clave; pintar(); }),
+    ...visibles.map((p) => filaParte(p, p === elegida, personas)),
     !r.hayGastos && !api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, `Conecta la hoja de tu cuenta ${NOMBRES[S.esp].toLowerCase()} para ver tus gastos.`), el('button', { type: 'button', class: 'enlace', onclick: () => ir('ajustes') }, 'Conectar')),
     !r.hayGastos && api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, 'Toca + para anotar un gasto.'), ultimo && ultimo !== S.mes && el('button', { type: 'button', class: 'enlace', onclick: () => { S.mes = ultimo; pintar(); } }, `Ver ${nombreMesAnio(ultimo)}`)),
-    visibles.some((c) => c.exceso) && nota('En rojo, lo que pasó de tu presupuesto.'),
     r.sinSerIngreso.total > 0 && nota(`Aparte entraron ${bs(r.sinSerIngreso.total)} que no son ingreso: ${enLista(r.sinSerIngreso.partes)}.`),
     r.sinSerGasto.total > 0 && nota(`Aparte salieron ${bs(r.sinSerGasto.total)} que no son gasto: ${enLista(r.sinSerGasto.partes)}.`));
+}
+
+function filaParte(p, elegida, personas) {
+  const otras = p.clave === OTRAS;
+  const nombre = otras ? `Otras ${p.resto.length} ${personas ? 'personas' : 'categorías'}` : p.nombre;
+  const pasadas = otras ? p.resto.filter((x) => x.exceso).length : 0;
+  const alerta = p.exceso ? `${bs(p.exceso)} más que tu presupuesto` : pasadas && !S.todas ? `${pasadas} ${pasadas === 1 ? 'pasó' : 'pasaron'} su presupuesto` : '';
+  const muestra = el('i', {});
+  muestra.style.background = p.color;
+  return el('button', {
+    type: 'button', class: elegida ? 'parte elegida' : 'parte', 'aria-expanded': otras ? String(S.todas) : null,
+    'aria-label': `${nombre}, ${bs(p.total)}, ${porciento(p.parte)}${alerta ? `, ${alerta}` : ''}.${otras ? '' : ' Ver detalle'}`,
+    onclick: () => { if (otras) { S.todas = !S.todas; pintar(); } else if (personas) abrirPersona(p.clave); else abrirCategoria(p.clave); },
+  }, muestra, el('span', { class: 'que' }, nombre, otras && icono('bajar', 18), alerta && el('small', { class: 'mal' }, alerta)), el('span', { class: 'monto' }, formatEntero(p.total)), el('small', {}, porciento(p.parte)));
 }
 
 function barra(dentro, fuera, total) {
@@ -457,7 +469,7 @@ function ir(vista) {
 function cambiarCuenta(esp) {
   S.esp = esp;
   almacen.setItem('espacio', esp);
-  S.todas = false;
+  S.todas = false; S.parte = null;
   $('aviso').hidden = true;
   ir(S.vista);
 }
