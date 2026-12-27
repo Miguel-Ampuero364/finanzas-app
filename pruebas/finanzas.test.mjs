@@ -101,8 +101,8 @@ test('las subcategorías se juntan en su principal, también el presupuesto', ()
   assert.equal(nombreCorto('Alimentación: Mercado'), 'Mercado');
 });
 test('las principales se muestran una vez', () => {
-  assert.deepEqual(principales(['Transporte: Gasolina', 'Ropa', 'Transporte: Micro y taxi']), [
-    { nombre: 'Transporte', cats: ['Transporte: Gasolina', 'Transporte: Micro y taxi'] }, { nombre: 'Ropa', cats: ['Ropa'] }]);
+  assert.deepEqual(principales(['Transporte: Gasolina', 'Ropa', 'Transporte: Micro']), [
+    { nombre: 'Transporte', cats: ['Transporte: Gasolina', 'Transporte: Micro'] }, { nombre: 'Ropa', cats: ['Ropa'] }]);
 });
 test('un nombre anterior pasa al nuevo solo si la hoja ya no lo tiene', () => {
   assert.equal(alDia('miguel', 'gasto', 'Auto', ['Transporte: Mantenimiento']), 'Transporte: Mantenimiento');

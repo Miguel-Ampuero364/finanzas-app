@@ -40,7 +40,9 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
   const esp = () => mano.esp ?? F.esp ?? base;
   const tipo = () => mano.tipo ?? F.tipo ?? 'gasto';
   const montoTexto = () => mano.monto ?? (F.monto ? String(F.monto).replace('.', ',') : '');
-  const cat = () => mano.cat ?? F.categoria ?? null;
+  // Principal abierta a mano, a la espera de que se elija su subcategoría.
+  const dentro = () => (mano.cat ? null : principales(categorias()).find((p) => p.nombre === mano.dentro) ?? null);
+  const cat = () => mano.cat ?? (dentro() && !dentro().cats.includes(F.categoria) ? null : F.categoria) ?? null;
   const fecha = () => mano.fecha ?? F.fecha ?? hoyIso();
   const metodo = () => mano.metodo ?? F.metodo ?? 'QR';
   const pago = () => tipo() === 'gasto' && esp() === 'miguel' && Boolean(categoriaDelTaller()) && (mano.pago ?? F.pago ?? false);
@@ -82,7 +84,7 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
       gasto: categoriasDe(e, 'gasto'), ingreso: categoriasDe(e, 'ingreso'), personas: personasDe(e), historial: cuenta(e).filas.gastos, recordadas: Object.fromEntries(Object.entries(recordadas[e] ?? {}).map(([k, c]) => { const t = k.split(':')[0]; return [k, alDia(e, t, c, categoriasDe(e, t)) ?? c]; })),
     }]));
     F = interpretar(frase, { esp: mano.esp ?? base, tipo: mano.tipo, cuentas, yo: 'miguel', montoFijo: 'monto' in mano, espFijo: 'esp' in mano, tipoFijo: 'tipo' in mano });
-    if (!mano.cat) { todas = false; irAHojaDe(F.categoria); }
+    if (!mano.cat) { todas = false; irAHojaDe(cat()); }
     pintar();
   }
 
@@ -103,7 +105,7 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
   }
   function usar(s) {
     frase = s.descripcion;
-    mano.cat = alDia(esp(), tipo(), s.categoria, categorias()) ?? undefined;
+    Object.assign(mano, { cat: alDia(esp(), tipo(), s.categoria, categorias()) ?? undefined, dentro: undefined });
     if (!montoTexto()) mano.monto = String(s.monto).replace('.', ',');
     if (s.beneficiario) mano.persona = canonizar(s.beneficiario, personasDe(esp())) ?? undefined;
     if (METODOS.includes(s.metodo)) mano.metodo = s.metodo;
@@ -118,9 +120,15 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
     const i = hojas(principales(categorias())).findIndex((h) => h.some((p) => p.cats.includes(c)));
     if (i >= 0) hoja = i;
   }
-  // Tocar una principal elige su subcategoría más usada; si no es esa, se corrige en la lista que aparece.
   function elegir(c) {
-    mano.cat = c;
+    Object.assign(mano, { cat: c, dentro: undefined });
+    todas = false;
+    pintar();
+  }
+  // Tocar una principal con subcategorías las muestra y pide elegir: no se marca ninguna sin que se note.
+  function tocar(p) {
+    if (p.cats.length === 1) { elegir(p.cats[0]); return; }
+    if (!p.cats.includes(cat())) Object.assign(mano, { cat: undefined, dentro: p.nombre });
     todas = false;
     pintar();
   }
@@ -137,7 +145,7 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
   partes.desc.addEventListener('input', () => { frase = partes.desc.value; leer(); });
 
   const lengueta = (texto, cual) => el('button', { type: 'button', class: 'pestana', 'aria-pressed': String(tipo() === cual), onclick: () => { Object.assign(mano, { tipo: cual, cat: undefined, pago: false }); hoja = 0; leer(); } }, texto);
-  const selector = (nombre, valor, lista, alElegir) => el('label', { class: 'opcion' }, el('span', { 'aria-hidden': 'true' }, valor || 'Para'),
+  const selector = (rotulo, nombre, valor, lista, alElegir) => el('label', { class: 'opcion' }, el('small', { 'aria-hidden': 'true' }, rotulo), el('span', { 'aria-hidden': 'true' }, valor || 'Elegir'),
     el('select', { 'aria-label': nombre, onchange: (e) => alElegir(e.target.value) }, ...lista.map((v) => el('option', { value: v, selected: v === valor }, v))));
 
   function textoFecha() {
@@ -168,28 +176,29 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
       poner(partes.cats, ...sug.map((s) => el('button', { type: 'button', class: 'sugerencia', onpointerdown: (e) => e.preventDefault(), onclick: () => usar(s) }, el('span', {}, s.descripcion), el('span', {}, formatMonto(s.monto)))));
     } else {
       const boton = (texto, marcada, alTocar) => el('button', { type: 'button', class: 'cat', 'aria-pressed': String(marcada), onclick: alTocar }, texto);
-      const abierta = !todas && paginas.flat().find((p) => p.cats.length > 1 && p.cats.includes(cat()));
+      const abierta = !todas && paginas.flat().find((p) => p.cats.length > 1 && (cat() ? p.cats.includes(cat()) : p.nombre === dentro()?.nombre));
       if (abierta) poner(partes.cats,
-        el('p', { class: 'de-que' }, abierta.nombre),
+        el('p', { class: 'de-que' }, cat() ? abierta.nombre : `${abierta.nombre}: ¿cuál?`),
         ...abierta.cats.map((c) => boton(partirCategoria(c).sub || abierta.nombre, cat() === c, () => elegir(c))),
         el('button', { type: 'button', class: 'cat otras', onclick: () => { todas = true; pintar(); } }, 'Otra categoría'));
       else poner(partes.cats,
-        ...paginas[Math.min(hoja, paginas.length - 1)].map((p) => boton(p.nombre, p.cats.includes(cat()), () => elegir(p.cats.includes(cat()) ? cat() : p.cats[0]))),
+        lista.length > 0 && el('p', { class: 'de-que' }, tipo() === 'gasto' ? '¿En qué fue?' : '¿De dónde vino?'),
+        ...paginas[Math.min(hoja, paginas.length - 1)].map((p) => boton(p.nombre, p.cats.includes(cat()), () => tocar(p))),
         paginas.length > 1 && el('button', { type: 'button', class: 'cat otras', onclick: () => { hoja = (hoja + 1) % paginas.length; pintar(); } }, hoja === paginas.length - 1 ? 'Volver' : 'Más'),
         !lista.length && el('p', { class: 'nota' }, api(esp()) ? 'Las categorías aparecen cuando termine de conectar con tu hoja.' : 'Conecta esta cuenta en Ajustes para ver sus categorías.'));
     }
 
     const gasto = tipo() === 'gasto';
     poner(partes.opciones,
-      el('label', { class: 'opcion' }, el('span', { 'aria-hidden': 'true' }, textoFecha()), el('input', { type: 'date', 'aria-label': 'Fecha', value: fecha(), onclick: (e) => { try { e.target.showPicker(); } catch { /* el teléfono lo abre solo */ } }, onchange: (e) => { mano.fecha = e.target.value || hoyIso(); pintar(); } })),
-      gasto && selector('Para quién', persona(), personasPosibles(), (v) => { mano.persona = v; pintar(); }),
-      gasto && selector('Forma de pago', metodo(), METODOS, (v) => { mano.metodo = v; pintar(); }),
+      el('label', { class: 'opcion' }, el('small', { 'aria-hidden': 'true' }, 'Día'), el('span', { 'aria-hidden': 'true' }, textoFecha()), el('input', { type: 'date', 'aria-label': 'Fecha', value: fecha(), onclick: (e) => { try { e.target.showPicker(); } catch { /* el teléfono lo abre solo */ } }, onchange: (e) => { mano.fecha = e.target.value || hoyIso(); pintar(); } })),
+      gasto && selector('Para', 'Para quién', persona(), personasPosibles(), (v) => { mano.persona = v; pintar(); }),
+      gasto && selector('Con', 'Forma de pago', metodo(), METODOS, (v) => { mano.metodo = v; pintar(); }),
       gasto && esp() === 'miguel' && categoriaDelTaller() && el('button', { type: 'button', class: 'pago', 'aria-pressed': String(pago()), onclick: () => { mano.pago = !pago(); pintar(); } }, el('span', {}, 'Pagó el taller')));
 
     const faltaPersona = pagaDeuda() && !persona();
     const listo = valorDe(montoTexto()) > 0 && cat() && !faltaPersona;
     partes.guardar.disabled = !listo;
-    partes.guardar.textContent = listo ? 'Guardar' : valorDe(montoTexto()) > 0 ? (cat() ? 'Elige a quién le pagas' : 'Elige una categoría') : 'Escribe el monto';
+    partes.guardar.textContent = listo ? 'Guardar' : valorDe(montoTexto()) > 0 ? (cat() ? 'Elige a quién le pagas' : dentro() ? `Elige cuál de ${dentro().nombre}` : 'Elige una categoría') : 'Escribe el monto';
   }
 
   function guardar() {
