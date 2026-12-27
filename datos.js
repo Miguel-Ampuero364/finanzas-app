@@ -2,8 +2,8 @@
 import { nombreNuevo } from './lib/renombradas.js';
 import { crearApi, ErrorDeRed } from './lib/api.js';
 import { crearCola, nuevoId, enviarPendientes } from './lib/queue.js';
-import { filaNueva, conAgregado, conEdicion, conBorrado, esperadoDe } from './lib/movimientos.js';
-import { formatMonto, parseMonto } from './lib/money.js';
+import { filaNueva, conAgregado, conEdicion, conBorrado, esperadoDe, mismoMovimiento } from './lib/movimientos.js';
+import { formatMonto } from './lib/money.js';
 import { esPagoDeDeuda } from './lib/deudas.js';
 
 const LIMITE_FILAS = 1000;
@@ -155,8 +155,6 @@ export function anotar(lista) {
   return refs;
 }
 
-const mismaFila = (f, e) => f.fecha === e.fecha && parseMonto(f.monto) === e.monto && String(f.descripcion ?? '').trim() === e.descripcion && f.categoria === e.categoria;
-
 function quitarFila(esp, tipo, fila) {
   guardarFilas(esp, conBorrado(cuentas[esp].filas, tipo, fila));
   for (const [id, d] of enviadas) {
@@ -175,8 +173,8 @@ export function deshacer({ esp, id, entrada }) {
     const donde = enviadas.get(id);
     const lista = cuentas[esp].filas[entrada.tipo === 'gasto' ? 'gastos' : 'ingresos'];
     const fila = donde && lista.find((f) => f.fila === donde.fila);
-    if (!fila || !mismaFila(fila, entrada)) return 'fila';
-    return cambiar(esp, (p) => p.borrar(entrada.tipo, fila.fila, esperadoDe(fila)), () => { quitarFila(esp, entrada.tipo, fila.fila); releerSiEsPago(esp, entrada); });
+    if (!fila || !mismoMovimiento(fila, entrada)) return 'fila';
+    return cambiar(esp, conFila(esp, { ...fila, tipo: entrada.tipo }, (p, esperado) => p.borrar(entrada.tipo, fila.fila, esperado)), () => { quitarFila(esp, entrada.tipo, fila.fila); releerSiEsPago(esp, entrada); });
   });
 }
 
@@ -191,12 +189,22 @@ async function cambiar(esp, llamada, aplicar) {
   } catch { return 'red'; }
 }
 
+// El puente exige el texto tal como se ve en la hoja, y lo guardado en el teléfono puede llevar otro formato.
+// Si no coincide, se lee la fila: solo se insiste si es el mismo movimiento.
+const conFila = (esp, f, llamada) => async (puente) => {
+  const r = await llamada(puente, esperadoDe(f));
+  if (r.ok || r.error !== 'cambio') return r;
+  const leidas = await puente.filas(LIMITE_FILAS);
+  const actual = leidas.ok && leidas.rows[f.tipo === 'gasto' ? 'gastos' : 'ingresos'].find((x) => x.fila === f.fila);
+  return actual && mismoMovimiento(actual, f) ? llamada(puente, esperadoDe(actual)) : r;
+};
+
 export const corregir = (esp, f, entrada) => enTurno(esp, () => cambiar(
-  esp, (p) => p.actualizar(f.tipo, f.fila, esperadoDe(f), entrada),
+  esp, conFila(esp, f, (p, esperado) => p.actualizar(f.tipo, f.fila, esperado, entrada)),
   () => { guardarFilas(esp, conEdicion(cuentas[esp].filas, f.tipo, f.fila, filaNueva(entrada, f.fila))); releerSiEsPago(esp, f, entrada); },
 ));
 export const borrar = (esp, f) => enTurno(esp, () => cambiar(
-  esp, (p) => p.borrar(f.tipo, f.fila, esperadoDe(f)), () => { quitarFila(esp, f.tipo, f.fila); releerSiEsPago(esp, f); },
+  esp, conFila(esp, f, (p, esperado) => p.borrar(f.tipo, f.fila, esperado)), () => { quitarFila(esp, f.tipo, f.fila); releerSiEsPago(esp, f); },
 ));
 export const marcarPagada = (esp, tabla, fila) => enTurno(esp, () => cambiar(
   esp, (p) => p.marcarDeuda(tabla.tab, fila.fila, fila.valores), () => sincronizar(esp),

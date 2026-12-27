@@ -8,6 +8,8 @@ import { leerDeudas, repartirCuotas, saldoConTaller } from '../lib/deudas.js';
 import { pulsar, valorDe, verMonto } from '../lib/teclado.js';
 import { parseFecha, fechaAIso, sumarMeses } from '../lib/dates.js';
 import { formatEntero } from '../lib/money.js';
+import { fijosParaMostrar } from '../lib/fijos.js';
+import { filaNueva, mismoMovimiento } from '../lib/movimientos.js';
 
 const g = (fecha, categoria, monto, descripcion = '') => ({ fecha, categoria, monto, descripcion, beneficiario: 'Yo' });
 
@@ -130,7 +132,7 @@ test('sumar meses pasa el 31 al último día y cambia de año', () => {
 });
 test('las cuotas suman el total: la última lleva los centavos', () => {
   assert.deepEqual(repartirCuotas(100, 3, '01/01/2027').map((c) => c.monto), [33.33, 33.33, 33.34]);
-  assert.deepEqual(repartirCuotas(446.4, 4, '01/01/2027').map((c) => c.monto), [111.6, 111.6, 111.6, 111.6]);
+  assert.deepEqual(repartirCuotas(200.4, 4, '01/01/2027').map((c) => c.monto), [50.1, 50.1, 50.1, 50.1]);
 });
 test('una deuda en cuotas dice cuál toca, también con un pago a medias', () => {
   const con = (saldo, extra = {}) => leerDeudas([{ tab: 'Deudas y Préstamos', estadoCol: 'Estado', pagado: 'Pagado', filas: [{ fila: 2, valores: { Persona: 'Tienda', Tipo: 'Yo debo', 'Monto (Bs)': '400,00', Estado: 'Pendiente', 'Saldo Pendiente (Bs)': saldo, Cuotas: '4', 'Primera cuota': '31/01/2027', ...extra } }] }])[0];
@@ -138,4 +140,24 @@ test('una deuda en cuotas dice cuál toca, también con un pago a medias', () =>
   assert.deepEqual(con('250,00').siguiente, { numero: 2, monto: 100, fecha: '28/02/2027', falta: 50 });
   assert.equal(con('400,00', { Cuotas: '' }).siguiente, null);
   assert.equal(con('400,00', { 'Primera cuota': '' }).siguiente.fecha, null);
+});
+
+const FIJOS = { ingresos: [{ concepto: 'Sueldo (día 15)', monto: 100, dia: 15 }, { concepto: 'Sueldo (fin de mes)', monto: 200, dia: 31 }] };
+const faltan = (hoy, ...descripciones) => fijosParaMostrar(FIJOS, { ingresos: descripciones.map((d) => g('14/11/2026', 'Sueldo', '100,00', d)) }, hoy).filter((f) => !f.hecho).map((f) => f.concepto);
+test('el sueldo que la hoja anotó sola no se vuelve a sugerir', () => {
+  const fin = new Date(2026, 10, 30);
+  assert.deepEqual(faltan(fin, 'Sueldo (pago día 15)', 'Sueldo (saldo fin de mes)'), []);
+  assert.deepEqual(faltan(fin, 'Sueldo (pago día 15)'), ['Sueldo (fin de mes)']);
+  assert.deepEqual(faltan(fin, 'Aguinaldo (pago día 15)', 'Sueldo'), ['Sueldo (día 15)', 'Sueldo (fin de mes)']);
+});
+test('un ingreso fijo no se sugiere antes de su día; un gasto fijo sí', () => {
+  assert.deepEqual(faltan(new Date(2026, 10, 14)), []);
+  assert.deepEqual(faltan(new Date(2026, 10, 15)), ['Sueldo (día 15)']);
+  assert.equal(fijosParaMostrar({ gastos: [{ concepto: 'Alquiler', monto: 5, dia: 28 }] }, {}, new Date(2026, 10, 1)).length, 1);
+});
+test('un movimiento es el mismo aunque la hoja le dé otro formato, y no si cambió', () => {
+  const app = filaNueva({ tipo: 'gasto', fecha: '01/11/2026', categoria: 'Salud', descripcion: 'Jarabe', monto: 1260.5 }, 9);
+  const hoja = { ...app, fecha: '1/11/2026', monto: '1260,5' };
+  assert.equal(mismoMovimiento(app, hoja), true);
+  for (const cambio of [{ monto: '1260' }, { fecha: '2/11/2026' }, { categoria: 'Ropa' }, { descripcion: 'Otro' }]) assert.equal(mismoMovimiento(app, { ...hoja, ...cambio }), false);
 });
