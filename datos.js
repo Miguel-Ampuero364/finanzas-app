@@ -1,4 +1,5 @@
 // Datos de las dos cuentas: lo guardado en el teléfono, la cola por subir y la conversación con el puente.
+import { nombreNuevo } from './lib/renombradas.js';
 import { crearApi, ErrorDeRed } from './lib/api.js';
 import { crearCola, nuevoId, enviarPendientes } from './lib/queue.js';
 import { filaNueva, conAgregado, conEdicion, conBorrado, esperadoDe } from './lib/movimientos.js';
@@ -96,7 +97,7 @@ async function subir(esp, puente) {
     if (!r.fila) return;
     enviadas.set(entrada.id, { esp, tipo: entrada.tipo, fila: r.fila });
     guardarFilas(esp, conAgregado(cuentas[esp].filas, entrada.tipo, filaNueva(entrada, r.fila)));
-  });
+  }, (entrada) => nombreNuevo(esp, entrada.tipo, entrada.categoria));
   cuentas[esp].error = envio.error === 'puente' ? 'interno' : envio.error;
   return releer;
 }

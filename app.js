@@ -9,7 +9,7 @@ import { iniciarAnotar } from './anotar.js';
 import { pintarAjustes } from './ajustes.js';
 import { formatMonto, formatEntero, parseMonto, parseMontoTipeado } from './lib/money.js';
 import { claveMes, claveMesDe, parseFecha, nombreMes, hoyIso, isoAFecha, fechaAIso } from './lib/dates.js';
-import { resumenMes, mesesConDatos, ultimoMesConGastos, unirMovimientos, buscarFilas, porDia, montoDe, nombreCorto } from './lib/summary.js';
+import { resumenMes, mesesConDatos, ultimoMesConGastos, unirMovimientos, buscarFilas, porDia, montoDe, nombreCorto, partirCategoria } from './lib/summary.js';
 import { leerDeudas, saldoConTaller, esPagoDeDeuda, CATEGORIA_PAGO, CATEGORIA_PRESTAMO_TALLER } from './lib/deudas.js';
 import { nombresPersonas } from './lib/frecuentes.js';
 import { canonizar, normalizar } from './lib/suggest.js';
@@ -168,8 +168,10 @@ function abrirCategoria(clave) {
     el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(c.total)}`), el('small', {}, `${parte < 1 ? 'menos de 1' : parte}% de lo que salió en ${nombreMes(S.mes)}`)),
     c.tope !== null && barra(c.total - c.exceso, c.exceso, Math.max(c.total, c.tope)),
     c.tope !== null && el('p', { class: 'nota' }, c.exceso ? `${bs(c.exceso)} más que tu presupuesto de ${formatEntero(c.tope)}` : `Te quedan ${bs(c.tope - c.total)} de ${formatEntero(c.tope)}`),
+    c.subs.length > 0 && el('h3', {}, 'Por tipo'),
+    ...c.subs.map((s) => el('div', { class: 'categoria' }, el('span', { class: 'linea' }, el('span', {}, s.nombre), el('span', { class: 'monto' }, formatMonto(s.total))), barra(Math.max(0, s.total), 0, c.subs[0].total))),
     el('h3', {}, 'Del más caro al más barato'),
-    ...[...c.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${parseFecha(f.fecha).dia} de ${nombreMes(S.mes)}`)));
+    ...[...c.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${parseFecha(f.fecha).dia} de ${nombreMes(S.mes)}${partirCategoria(f.categoria).sub ? `, ${nombreCorto(f.categoria)}` : ''}`)));
 }
 
 // Un botón que pide un segundo toque antes de hacer algo que no se puede deshacer.
@@ -200,7 +202,7 @@ function abrirMovimiento(f) {
   const monto = el('input', { type: 'text', inputmode: 'decimal', value: Number.isNaN(n) ? '' : String(n).replace('.', ',') });
   const fecha = el('input', { type: 'date', value: fechaAIso(f.fecha) });
   const descripcion = el('input', { type: 'text', maxlength: 200, value: f.descripcion ?? '' });
-  const categoria = el('select', {}, ...opciones((esGasto ? config?.categoriasGasto : config?.categoriasIngreso) ?? [], f.categoria, nombreCorto));
+  const categoria = el('select', {}, ...opciones((esGasto ? config?.categoriasGasto : config?.categoriasIngreso) ?? [], f.categoria, (c) => (partirCategoria(c).sub ? String(c).trim() : nombreCorto(c))));
   const persona = el('select', {}, ...opciones(['', ...nombresPersonas(config?.beneficiarios, [])], String(f.beneficiario ?? '').trim()));
   const metodo = el('select', {}, ...opciones(METODOS, f.metodo || 'QR'));
   const mensaje = el('p', { class: 'mensaje', role: 'status' });
