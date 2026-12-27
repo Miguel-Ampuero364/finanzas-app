@@ -2,15 +2,16 @@ import { el, poner } from './dom.js';
 import { icono } from './iconos.js';
 import {
   ESPACIOS, almacen, alCambiar, cuenta, cola, api, filasVisibles, sincronizar,
-  anotar, deshacer, corregir, borrar, marcarPagada, crearDeuda, borrarDeuda, textoError, NOMBRES,
+  anotar, deshacer, corregir, borrar, marcarPagada, crearDeuda, borrarDeuda, textoError, NOMBRES, LIMITE_FILAS,
 } from './datos.js';
 import { ajustarAlto } from './pantalla.js';
 import { dona } from './dona.js';
 import { partes, porciento, OTRAS } from './lib/partes.js';
 import { iniciarAnotar } from './anotar.js';
 import { pintarAjustes } from './ajustes.js';
+import { nombrePeriodo, nombreMesAnio } from './lib/periodo.js';
 import { formatMonto, formatEntero, parseMonto, parseMontoTipeado } from './lib/money.js';
-import { claveMes, claveMesDe, parseFecha, nombreMes, hoyIso, isoAFecha, fechaAIso } from './lib/dates.js';
+import { claveMes, claveMesDe, parseFecha, hoyIso, isoAFecha, fechaAIso } from './lib/dates.js';
 import { resumenMes, mesesConDatos, ultimoMesConGastos, unirMovimientos, buscarFilas, porDia, montoDe, nombreCorto, partirCategoria, esGasto as cuentaComoGasto } from './lib/summary.js';
 import { leerDeudas, saldoConTaller, esPagoDeDeuda, CATEGORIA_PAGO, CATEGORIA_PRESTAMO_TALLER, CATEGORIA_PRESTAMO_RECIBIDO, repartirCuotas } from './lib/deudas.js';
 import { nombresPersonas } from './lib/frecuentes.js';
@@ -33,11 +34,16 @@ function espacioInicial() {
   const pedido = new URLSearchParams(location.search).get('espacio') ?? almacen.getItem('espacio');
   return ESPACIOS.includes(pedido) ? pedido : 'miguel';
 }
-const S = { esp: espacioInicial(), vista: 'inicio', mes: claveMesDe(new Date()), todas: false, parte: null, por: 'categoria', busca: '', visibles: POR_PAGINA };
+const S = { esp: espacioInicial(), vista: 'inicio', meses: [claveMesDe(new Date())], todas: false, parte: null, por: 'categoria', busca: '', visibles: POR_PAGINA };
 let ultimaSync = 0;
 
 const esPersonal = () => S.esp === 'miguel';
-const nombreMesAnio = (mes) => nombreMes(mes) + (mes.slice(0, 4) === String(new Date().getFullYear()) ? '' : ` de ${mes.slice(0, 4)}`);
+// S.meses en null son todos los meses, también los que se anoten después.
+const mesesElegidos = () => S.meses ?? mesesConDatos(filasVisibles(S.esp));
+const enPeriodo = () => (S.meses ? nombrePeriodo(S.meses) : 'en todos los meses');
+const elegirMeses = (meses) => { S.meses = meses; S.todas = false; S.parte = null; };
+// El presupuesto es de un mes: con varios no se compara.
+const resumen = () => { const meses = mesesElegidos(); return resumenMes(filasVisibles(S.esp), meses.length === 1 ? cuenta(S.esp).config?.presupuestos : {}, meses); };
 
 // ---- Pintar ----
 function pintar() {
@@ -68,15 +74,17 @@ const titulo = (texto) => el('h1', {}, texto);
 function pintarInicio() {
   const filas = filasVisibles(S.esp);
   const hoy = claveMesDe(new Date());
-  const r = resumenMes(filas, cuenta(S.esp).config?.presupuestos, S.mes);
-  const actual = S.mes === hoy;
-  const titular = !r.hayGastos ? `Sin gastos anotados en ${nombreMes(S.mes)}`
+  const r = resumen();
+  const meses = mesesElegidos();
+  const varios = meses.length > 1;
+  const [preposicion, ...cuales] = enPeriodo().split(' ');
+  const actual = meses[0] === hoy;
+  const titular = !r.hayGastos ? `Sin gastos anotados ${enPeriodo()}`
     : r.resto < 0 ? (esPersonal() ? `Gastaste ${bs(r.resto)} más de lo que ganaste` : `Salieron ${bs(r.resto)} más de lo que entró`)
+    : esPersonal() && varios ? `Ganaste ${bs(r.resto)} más de lo que gastaste`
     : esPersonal() ? `Te ${actual ? 'quedan' : 'quedaron'} ${bs(r.resto)}` : `Entraron ${bs(r.resto)} más de lo que salió`;
   poner($('cabecera'), titulo(titular), el('p', { class: 'totales' }, el('span', {}, `Entró ${bs(r.entro)}`), el('span', {}, `Salió ${bs(r.salio)}`)));
 
-  const selector = el('select', { 'aria-label': 'Mes', onchange: (e) => { S.mes = e.target.value; S.todas = false; S.parte = null; pintar(); $('hoja').scrollTop = 0; } },
-    ...[...new Set([...mesesConDatos(filas), S.mes])].sort().reverse().map((m) => el('option', { value: m, selected: m === S.mes }, nombreMesAnio(m))));
   const personas = S.por === 'persona';
   const lista = personas ? r.personas : r.categorias;
   const trozos = partes(lista);
@@ -84,14 +92,18 @@ function pintarInicio() {
   const visibles = trozos.flatMap((p) => (p.clave === OTRAS && S.todas ? [p, ...p.resto] : [p]));
   const pestana = (por, texto) => el('button', { type: 'button', class: 'pestana', 'aria-pressed': String(S.por === por), onclick: () => { S.por = por; S.todas = false; S.parte = null; pintar(); } }, texto);
   const ultimo = ultimoMesConGastos(filas);
+  const sinFecha = [...filas.gastos, ...filas.ingresos].filter((f) => !claveMes(f.fecha)).length;
   const nota = (t) => el('p', { class: 'nota' }, t);
   poner($('hoja'),
-    el('h2', { class: 'en-que' }, personas ? 'Para quién fue en ' : 'En qué se fue en ', el('span', { class: 'mes' }, el('span', { 'aria-hidden': 'true' }, nombreMesAnio(S.mes)), icono('bajar', 18), selector)),
+    el('h2', { class: 'en-que' }, personas ? 'Para quién fue ' : 'En qué se fue ', `${preposicion} `, el('button', { type: 'button', class: 'mes', 'aria-haspopup': 'dialog', onclick: abrirMeses }, cuales.join(' '), icono('bajar', 18))),
     r.hayGastos && el('div', { class: 'tipos por' }, pestana('categoria', 'Por categoría'), pestana('persona', 'Por persona')),
     elegida && dona(trozos, elegida, (p) => { S.parte = p.clave; pintar(); }),
     ...visibles.map((p) => filaParte(p, p === elegida, personas)),
     !r.hayGastos && !api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, `Conecta la hoja de tu cuenta ${NOMBRES[S.esp].toLowerCase()} para ver tus gastos.`), el('button', { type: 'button', class: 'enlace', onclick: () => ir('ajustes') }, 'Conectar')),
-    !r.hayGastos && api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, 'Toca + para anotar un gasto.'), ultimo && ultimo !== S.mes && el('button', { type: 'button', class: 'enlace', onclick: () => { S.mes = ultimo; pintar(); } }, `Ver ${nombreMesAnio(ultimo)}`)),
+    !r.hayGastos && api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, 'Toca + para anotar un gasto.'), ultimo && !meses.includes(ultimo) && el('button', { type: 'button', class: 'enlace', onclick: () => { elegirMeses([ultimo]); pintar(); } }, `Ver ${nombreMesAnio(ultimo)}`)),
+    varios && r.hayGastos && !personas && Object.values(cuenta(S.esp).config?.presupuestos ?? {}).some((v) => parseMonto(v) > 0) && nota('El presupuesto es mensual: elige un solo mes para compararlo.'),
+    !S.meses && sinFecha > 0 && nota(`${sinFecha === 1 ? 'Un movimiento no se suma: su fecha está' : `${sinFecha} movimientos no se suman: su fecha está`} por corregir. ${sinFecha === 1 ? 'Sale' : 'Salen'} al principio de Movimientos.`),
+    varios && (filas.gastos.length >= LIMITE_FILAS || filas.ingresos.length >= LIMITE_FILAS) && nota(`La app lee los últimos ${formatEntero(LIMITE_FILAS)} movimientos: lo más antiguo de tu hoja puede faltar en esta suma.`),
     r.sinSerIngreso.total > 0 && nota(`Aparte entraron ${bs(r.sinSerIngreso.total)} que no son ingreso: ${enLista(r.sinSerIngreso.partes)}.`),
     r.sinSerGasto.total > 0 && nota(`Aparte salieron ${bs(r.sinSerGasto.total)} que no son gasto: ${enLista(r.sinSerGasto.partes)}.`));
 }
@@ -177,32 +189,57 @@ function abrirPanel(nombre, ...hijos) {
   panel.scrollTop = 0;
 }
 
+// Se marcan uno o varios meses, o todos. Nada cambia hasta tocar el botón.
+function abrirMeses() {
+  const lista = [...new Set([...mesesConDatos(filasVisibles(S.esp)), ...(S.meses ?? [])])].sort().reverse();
+  const marcados = new Set(S.meses ?? lista);
+  const aplicar = (meses) => { elegirMeses(meses); panel.close(); pintar(); $('hoja').scrollTop = 0; };
+  const casilla = (alCambiar) => el('input', { type: 'checkbox', onchange: (e) => { alCambiar(e.target.checked); marcar(); } });
+  const todos = casilla((si) => { marcados.clear(); if (si) lista.forEach((m) => marcados.add(m)); });
+  const cajas = lista.map((m) => casilla((si) => { if (si) marcados.add(m); else marcados.delete(m); }));
+  const ver = el('button', { type: 'button', class: 'principal', onclick: () => aplicar(marcados.size === lista.length && lista.length > 1 ? null : [...marcados].sort()) });
+  function marcar() {
+    const n = marcados.size;
+    cajas.forEach((c, i) => { c.checked = marcados.has(lista[i]); });
+    todos.checked = n === lista.length;
+    todos.indeterminate = n > 0 && n < lista.length;
+    ver.disabled = n === 0;
+    ver.textContent = n === 0 ? 'Marca al menos un mes' : n === 1 ? `Ver ${nombreMesAnio([...marcados][0])}` : n === lista.length ? 'Ver todos los meses' : `Sumar ${n} meses`;
+  }
+  marcar();
+  abrirPanel('Qué meses sumar',
+    lista.length > 1 && el('label', { class: 'casilla' }, todos, 'Todos los meses'),
+    ...lista.map((m, i) => el('div', { class: 'fila-mes' }, el('label', { class: 'casilla' }, cajas[i], el('span', {}, nombreMesAnio(m))),
+      el('button', { type: 'button', class: 'enlace', 'aria-label': `Ver solo ${nombreMesAnio(m)}`, onclick: () => aplicar([m]) }, 'Solo este'))),
+    el('div', { class: 'pie-meses' }, ver));
+}
+
 function abrirCategoria(clave) {
-  const r = resumenMes(filasVisibles(S.esp), cuenta(S.esp).config?.presupuestos, S.mes);
+  const r = resumen();
   const c = r.categorias.find((x) => x.clave === clave);
   if (!c) return;
   abrirPanel(c.nombre,
-    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(c.total)}`), el('small', {}, `${parteDe(c.total, r.salio)} de lo que salió en ${nombreMes(S.mes)}`)),
+    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(c.total)}`), el('small', {}, `${parteDe(c.total, r.salio)} de lo que salió ${enPeriodo()}`)),
     c.tope !== null && barra(c.total - c.exceso, c.exceso, Math.max(c.total, c.tope)),
     c.tope !== null && el('p', { class: 'nota' }, c.exceso ? `${bs(c.exceso)} más que tu presupuesto de ${formatEntero(c.tope)}` : `Te quedan ${bs(c.tope - c.total)} de ${formatEntero(c.tope)}`),
     c.subs.length > 0 && el('h3', {}, 'Por tipo'),
     ...c.subs.map((s) => el('div', { class: 'categoria' }, el('span', { class: 'linea' }, el('span', {}, s.nombre), el('span', { class: 'monto' }, formatMonto(s.total))), barra(Math.max(0, s.total), 0, c.subs[0].total))),
     el('h3', {}, 'Del más caro al más barato'),
-    ...[...c.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${parseFecha(f.fecha).dia} de ${nombreMes(S.mes)}${partirCategoria(f.categoria).sub ? `, ${nombreCorto(f.categoria)}` : ''}`)));
+    ...[...c.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${fechaLarga(f.fecha)}${partirCategoria(f.categoria).sub ? `, ${nombreCorto(f.categoria)}` : ''}`)));
 }
 
 const parteDe = (n, total) => { const p = Math.round((n / total) * 100); return `${p < 1 ? 'menos de 1' : p}%`; };
 
 function abrirPersona(clave) {
-  const r = resumenMes(filasVisibles(S.esp), cuenta(S.esp).config?.presupuestos, S.mes);
+  const r = resumen();
   const p = r.personas.find((x) => x.clave === clave);
   if (!p) return;
   abrirPanel(p.nombre,
-    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(p.total)}`), el('small', {}, `${parteDe(p.total, r.salio)} de lo que salió en ${nombreMes(S.mes)}`)),
+    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(p.total)}`), el('small', {}, `${parteDe(p.total, r.salio)} de lo que salió ${enPeriodo()}`)),
     el('h3', {}, 'En qué'),
     ...p.categorias.map((c) => el('div', { class: 'categoria' }, el('span', { class: 'linea' }, el('span', {}, c.nombre), el('span', { class: 'monto' }, formatMonto(c.total))), barra(c.total, 0, p.categorias[0].total))),
     el('h3', {}, 'Del más caro al más barato'),
-    ...[...p.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${parseFecha(f.fecha).dia} de ${nombreMes(S.mes)}, ${nombreCorto(f.categoria)}`)));
+    ...[...p.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${fechaLarga(f.fecha)}, ${nombreCorto(f.categoria)}`)));
 }
 
 // Un botón que pide un segundo toque antes de hacer algo que no se puede deshacer.
@@ -481,7 +518,8 @@ const anotador = iniciarAnotar($('anotar'), {
     const principal = refs[0];
     S.esp = principal.esp;
     almacen.setItem('espacio', S.esp);
-    S.mes = claveMes(principal.entrada.fecha);
+    const mes = claveMes(principal.entrada.fecha);
+    if (!mesesElegidos().includes(mes)) elegirMeses([mes]);
     ir('inicio');
     avisarTexto(texto, () => alDeshacer(refs));
   },
@@ -524,7 +562,7 @@ function iniciar() {
     if (document.visibilityState !== 'visible') return;
     // Si la app quedó abierta de un mes para otro, Inicio pasa al mes nuevo.
     if (hoyIso() !== dia) {
-      if (S.mes === dia.slice(0, 7)) S.mes = hoyIso().slice(0, 7);
+      if (S.meses?.length === 1 && S.meses[0] === dia.slice(0, 7)) S.meses = [hoyIso().slice(0, 7)];
       dia = hoyIso();
       pintar();
     }

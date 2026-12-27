@@ -6,7 +6,7 @@ import { filaNueva, conAgregado, conEdicion, conBorrado, esperadoDe, mismoMovimi
 import { formatMonto } from './lib/money.js';
 import { esPagoDeDeuda } from './lib/deudas.js';
 
-const LIMITE_FILAS = 1000;
+export const LIMITE_FILAS = 1000;
 export const ESPACIOS = ['miguel', 'metalcorplex'];
 export const NOMBRES = { miguel: 'Personal', metalcorplex: 'Taller' };
 export const ERRORES = {
