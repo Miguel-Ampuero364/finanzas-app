@@ -55,6 +55,18 @@ small { font-size: 13px; color: var(--sub); font-weight: 400; }
 .mes { position: relative; display: inline-flex; align-items: center; color: var(--cuenta); }
 .mes select, .opcion select, .opcion input { position: absolute; inset: -12px 0; width: 100%; min-width: 44px; height: 44px; opacity: 0; font-size: 16px; cursor: pointer; }
 .mes:focus-within, .opcion:focus-within { outline: 2px solid var(--cuenta); outline-offset: 2px; border-radius: 4px; }
+.dona { position: relative; width: 184px; margin: 8px auto 6px; }
+.dona svg { display: block; overflow: visible; }
+.dona path { cursor: pointer; }
+.centro-dona { position: absolute; inset: 32px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.25; pointer-events: none; overflow-wrap: anywhere; }
+.centro-dona b { font-size: 20px; font-weight: 500; }
+.centro-dona span { max-width: 100px; font-size: 13px; color: var(--sub); }
+.parte { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 36px; gap: 12px; align-items: center; width: 100%; min-height: 44px; text-align: left; }
+.parte i { width: 10px; height: 10px; border-radius: 3px; }
+.parte > small { text-align: right; }
+.parte svg { vertical-align: -4px; margin-left: 2px; }
+.parte[aria-expanded="true"] svg { transform: rotate(180deg); }
+.elegida .que { font-weight: 600; }
 .categoria { display: block; width: 100%; min-height: 56px; padding: 10px 0; text-align: left; }
 .linea { display: flex; justify-content: space-between; gap: 12px; }
 .raya { display: flex; height: 4px; margin-top: 9px; border-radius: 2px; overflow: hidden; background: var(--suave); }
