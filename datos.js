@@ -1,7 +1,7 @@
 // Datos de las dos cuentas: lo guardado en el teléfono, la cola por subir y la conversación con el puente.
 import { nombreNuevo } from './lib/renombradas.js';
 import { crearApi, ErrorDeRed } from './lib/api.js';
-import { crearCola, nuevoId, enviarPendientes } from './lib/queue.js';
+import { crearCola, nuevoId, enviarPendientes, recuperarRechazadas } from './lib/queue.js';
 import { filaNueva, conAgregado, conEdicion, conBorrado, esperadoDe, mismoMovimiento } from './lib/movimientos.js';
 import { formatMonto } from './lib/money.js';
 import { esPagoDeDeuda } from './lib/deudas.js';
@@ -91,15 +91,20 @@ function enTurno(esp, fn) {
 const enviadas = new Map();
 const guardarFilas = (esp, filas) => { guardarJson(`cache:${esp}:filas`, filas); cargar(esp); };
 
+// Una anotación de la cola que ya figura en la hoja, aunque con otra categoría: se guardó, pero la respuesta no llegó al teléfono.
+export const yaEnHoja = (esp, e) => cuentas[esp].filas[e.tipo === 'gasto' ? 'gastos' : 'ingresos'].some((f) => mismoMovimiento({ ...f, categoria: e.categoria }, e));
+
 async function subir(esp, puente) {
   let releer = false;
+  const renombrar = (entrada) => nombreNuevo(esp, entrada.tipo, entrada.categoria);
+  recuperarRechazadas(cola(esp), renombrar, (e) => yaEnHoja(esp, e));
   const envio = await enviarPendientes(cola(esp), puente, (entrada, r) => {
     // Un pago baja el saldo de la deuda en la hoja: hay que volver a leerlo.
     if (!r.fila || esPagoDeDeuda(esp, entrada)) releer = true;
     if (!r.fila) return;
     enviadas.set(entrada.id, { esp, tipo: entrada.tipo, fila: r.fila });
     guardarFilas(esp, conAgregado(cuentas[esp].filas, entrada.tipo, filaNueva(entrada, r.fila)));
-  }, (entrada) => nombreNuevo(esp, entrada.tipo, entrada.categoria));
+  }, renombrar);
   cuentas[esp].error = envio.error === 'puente' ? 'interno' : envio.error;
   return releer;
 }

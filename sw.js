@@ -1,5 +1,5 @@
 // Al publicar cambios hay que subir este número: es lo que hace que el teléfono baje la versión nueva.
-const VERSION = 'finanzas-v12';
+const VERSION = 'finanzas-v13';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'app.js', 'anotar.js', 'ajustes.js', 'datos.js', 'dom.js', 'dona.js', 'pantalla.js', 'iconos.js', 'diagnostico.js',
   'manifest.webmanifest', 'fuentes/roboto.woff2',

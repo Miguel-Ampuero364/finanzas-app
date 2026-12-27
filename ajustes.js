@@ -1,6 +1,6 @@
 // Ajustes: conexión con las hojas, lo que falta subir, exportar y diagnóstico.
 import { el, poner, descargar } from './dom.js';
-import { ESPACIOS, NOMBRES, ajustes, alCambiar, api, cola, cuenta, filasVisibles, guardarJson, leerJson, quitarDeCola, sincronizar, textoCola, textoError } from './datos.js';
+import { ESPACIOS, NOMBRES, ajustes, alCambiar, api, cola, cuenta, filasVisibles, guardarJson, leerJson, quitarDeCola, sincronizar, textoCola, textoError, yaEnHoja } from './datos.js';
 import { crearApi } from './lib/api.js';
 import { aCsv, nombreArchivo } from './lib/exportar.js';
 import { ordenarPorFecha, unirMovimientos } from './lib/summary.js';
@@ -23,7 +23,7 @@ export function pintarAjustes(raiz, { errores, estado, esp }) {
       ...fallos.map((e) => el('p', { class: 'nota mal' }, `${NOMBRES[e]}: ${textoError(cuenta(e).error)}`)),
       filas.length > 0 && el('h2', {}, 'Por subir a tu hoja'),
       ...filas.map((x) => el('div', { class: 'movimiento' },
-        el('span', { class: 'que' }, textoCola(x), el('small', { class: x.rechazo ? 'mal' : '' }, `${NOMBRES[x.esp]}. ${x.rechazo ? textoError(x.rechazo) : 'Espera conexión'}`)),
+        el('span', { class: 'que' }, textoCola(x), el('small', { class: x.rechazo ? 'mal' : '' }, `${NOMBRES[x.esp]}. ${x.rechazo ? yaEnHoja(x.esp, x) ? 'Ya está en tu hoja: puedes quitarlo de aquí.' : `${textoError(x.rechazo)}${x.rechazo === 'categoria' ? ' Quítalo y anótalo de nuevo.' : ''}` : 'Espera conexión'}`)),
         boton('Quitar', () => quitarDeCola(x.esp, x.id)))));
   };
 
