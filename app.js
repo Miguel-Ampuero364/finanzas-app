@@ -2,17 +2,18 @@ import { el, poner } from './dom.js';
 import { icono } from './iconos.js';
 import {
   ESPACIOS, almacen, alCambiar, cuenta, cola, api, filasVisibles, sincronizar,
-  anotar, deshacer, corregir, borrar, marcarPagada, textoError, NOMBRES,
+  anotar, deshacer, corregir, borrar, marcarPagada, crearDeuda, borrarDeuda, textoError, NOMBRES,
 } from './datos.js';
 import { ajustarAlto } from './pantalla.js';
 import { iniciarAnotar } from './anotar.js';
 import { pintarAjustes } from './ajustes.js';
 import { formatMonto, formatEntero, parseMonto, parseMontoTipeado } from './lib/money.js';
 import { claveMes, claveMesDe, parseFecha, nombreMes, hoyIso, isoAFecha, fechaAIso } from './lib/dates.js';
-import { resumenMes, mesesConDatos, ultimoMesConGastos, unirMovimientos, buscarFilas, porDia, montoDe, nombreCorto, partirCategoria } from './lib/summary.js';
-import { leerDeudas, saldoConTaller, esPagoDeDeuda, CATEGORIA_PAGO, CATEGORIA_PRESTAMO_TALLER } from './lib/deudas.js';
+import { resumenMes, mesesConDatos, ultimoMesConGastos, unirMovimientos, buscarFilas, porDia, montoDe, nombreCorto, partirCategoria, esGasto as cuentaComoGasto } from './lib/summary.js';
+import { leerDeudas, saldoConTaller, esPagoDeDeuda, CATEGORIA_PAGO, CATEGORIA_PRESTAMO_TALLER, CATEGORIA_PRESTAMO_RECIBIDO, repartirCuotas } from './lib/deudas.js';
 import { nombresPersonas } from './lib/frecuentes.js';
 import { canonizar, normalizar } from './lib/suggest.js';
+import { nuevoId } from './lib/queue.js';
 
 const CORTA = 6;
 const POR_PAGINA = 60;
@@ -31,7 +32,7 @@ function espacioInicial() {
   const pedido = new URLSearchParams(location.search).get('espacio') ?? almacen.getItem('espacio');
   return ESPACIOS.includes(pedido) ? pedido : 'miguel';
 }
-const S = { esp: espacioInicial(), vista: 'inicio', mes: claveMesDe(new Date()), todas: false, busca: '', visibles: POR_PAGINA };
+const S = { esp: espacioInicial(), vista: 'inicio', mes: claveMesDe(new Date()), todas: false, por: 'categoria', busca: '', visibles: POR_PAGINA };
 let ultimaSync = 0;
 
 const esPersonal = () => S.esp === 'miguel';
@@ -75,17 +76,21 @@ function pintarInicio() {
 
   const selector = el('select', { 'aria-label': 'Mes', onchange: (e) => { S.mes = e.target.value; S.todas = false; pintar(); $('hoja').scrollTop = 0; } },
     ...[...new Set([...mesesConDatos(filas), S.mes])].sort().reverse().map((m) => el('option', { value: m, selected: m === S.mes }, nombreMesAnio(m))));
-  const mayor = r.categorias[0]?.total ?? 1;
-  const visibles = S.todas ? r.categorias : r.categorias.slice(0, CORTA);
+  const personas = S.por === 'persona';
+  const lista = personas ? r.personas : r.categorias;
+  const mayor = lista[0]?.total ?? 1;
+  const visibles = S.todas ? lista : lista.slice(0, CORTA);
+  const pestana = (por, texto) => el('button', { type: 'button', class: 'pestana', 'aria-pressed': String(S.por === por), onclick: () => { S.por = por; S.todas = false; pintar(); } }, texto);
   const ultimo = ultimoMesConGastos(filas);
   const nota = (t) => el('p', { class: 'nota' }, t);
   poner($('hoja'),
-    el('h2', { class: 'en-que' }, 'En qué se fue en ', el('span', { class: 'mes' }, el('span', { 'aria-hidden': 'true' }, nombreMesAnio(S.mes)), icono('bajar', 18), selector)),
+    el('h2', { class: 'en-que' }, personas ? 'Para quién fue en ' : 'En qué se fue en ', el('span', { class: 'mes' }, el('span', { 'aria-hidden': 'true' }, nombreMesAnio(S.mes)), icono('bajar', 18), selector)),
+    r.hayGastos && el('div', { class: 'tipos por' }, pestana('categoria', 'Por categoría'), pestana('persona', 'Por persona')),
     ...visibles.map((c) => el('button', {
-      type: 'button', class: 'categoria', onclick: () => abrirCategoria(c.clave),
+      type: 'button', class: 'categoria', onclick: () => (personas ? abrirPersona(c.clave) : abrirCategoria(c.clave)),
       'aria-label': `${c.nombre}, ${bs(c.total)}${c.exceso ? `, ${bs(c.exceso)} más que tu presupuesto` : ''}. Ver detalle`,
-    }, el('span', { class: 'linea' }, el('span', {}, c.nombre), el('span', { class: 'monto' }, formatEntero(c.total))), barra(c.total - c.exceso, c.exceso, mayor))),
-    r.categorias.length > CORTA && el('button', { type: 'button', class: 'enlace', onclick: () => { S.todas = !S.todas; pintar(); } }, S.todas ? 'Ver menos' : `Ver las ${r.categorias.length} categorías`),
+    }, el('span', { class: 'linea' }, el('span', {}, c.nombre), el('span', { class: 'monto' }, formatEntero(c.total))), barra(c.total - (c.exceso ?? 0), c.exceso ?? 0, mayor))),
+    lista.length > CORTA && el('button', { type: 'button', class: 'enlace', onclick: () => { S.todas = !S.todas; pintar(); } }, S.todas ? 'Ver menos' : `Ver las ${lista.length} ${personas ? 'personas' : 'categorías'}`),
     !r.hayGastos && !api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, `Conecta la hoja de tu cuenta ${NOMBRES[S.esp].toLowerCase()} para ver tus gastos.`), el('button', { type: 'button', class: 'enlace', onclick: () => ir('ajustes') }, 'Conectar')),
     !r.hayGastos && api(S.esp) && el('div', { class: 'vacio' }, el('p', {}, 'Toca + para anotar un gasto.'), ultimo && ultimo !== S.mes && el('button', { type: 'button', class: 'enlace', onclick: () => { S.mes = ultimo; pintar(); } }, `Ver ${nombreMesAnio(ultimo)}`)),
     visibles.some((c) => c.exceso) && nota('En rojo, lo que pasó de tu presupuesto.'),
@@ -143,8 +148,9 @@ function pintarDeudas() {
   const total = deudas.filter((d) => !d.aFavor).reduce((t, d) => t + d.monto, 0);
   poner($('cabecera'), titulo(total > 0 ? `${esPersonal() ? 'Debes' : 'El taller debe'} ${bs(total)}` : 'Sin deudas pendientes'));
   poner($('hoja'),
+    api(S.esp) && el('button', { type: 'button', class: 'enlace', onclick: abrirNuevaDeuda }, 'Crear una deuda'),
     ...deudas.map((d) => el(d.partes.length ? 'button' : 'div', { type: d.partes.length ? 'button' : null, class: 'movimiento', onclick: d.partes.length ? () => abrirDeuda(d) : null },
-      el('span', { class: 'que' }, d.quien, el('small', {}, d.partes.length && d.aFavor ? `Te debe: ${d.detalle}` : d.detalle)),
+      el('span', { class: 'que' }, d.quien, el('small', {}, d.partes.length && d.aFavor ? `Te debe: ${d.detalle}` : d.detalle), textoCuota(d)),
       el('span', { class: d.aFavor ? 'monto suma' : 'monto' }, (d.aFavor ? '+' : '') + formatMonto(d.monto)))),
     esPersonal() && el('p', { class: 'nota' }, 'Los préstamos van aquí: no cuentan como ingreso, y pagarlos no cuenta como gasto.'));
 }
@@ -163,15 +169,28 @@ function abrirCategoria(clave) {
   const r = resumenMes(filasVisibles(S.esp), cuenta(S.esp).config?.presupuestos, S.mes);
   const c = r.categorias.find((x) => x.clave === clave);
   if (!c) return;
-  const parte = Math.round((c.total / r.salio) * 100);
   abrirPanel(c.nombre,
-    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(c.total)}`), el('small', {}, `${parte < 1 ? 'menos de 1' : parte}% de lo que salió en ${nombreMes(S.mes)}`)),
+    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(c.total)}`), el('small', {}, `${parteDe(c.total, r.salio)} de lo que salió en ${nombreMes(S.mes)}`)),
     c.tope !== null && barra(c.total - c.exceso, c.exceso, Math.max(c.total, c.tope)),
     c.tope !== null && el('p', { class: 'nota' }, c.exceso ? `${bs(c.exceso)} más que tu presupuesto de ${formatEntero(c.tope)}` : `Te quedan ${bs(c.tope - c.total)} de ${formatEntero(c.tope)}`),
     c.subs.length > 0 && el('h3', {}, 'Por tipo'),
     ...c.subs.map((s) => el('div', { class: 'categoria' }, el('span', { class: 'linea' }, el('span', {}, s.nombre), el('span', { class: 'monto' }, formatMonto(s.total))), barra(Math.max(0, s.total), 0, c.subs[0].total))),
     el('h3', {}, 'Del más caro al más barato'),
     ...[...c.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${parseFecha(f.fecha).dia} de ${nombreMes(S.mes)}${partirCategoria(f.categoria).sub ? `, ${nombreCorto(f.categoria)}` : ''}`)));
+}
+
+const parteDe = (n, total) => { const p = Math.round((n / total) * 100); return `${p < 1 ? 'menos de 1' : p}%`; };
+
+function abrirPersona(clave) {
+  const r = resumenMes(filasVisibles(S.esp), cuenta(S.esp).config?.presupuestos, S.mes);
+  const p = r.personas.find((x) => x.clave === clave);
+  if (!p) return;
+  abrirPanel(p.nombre,
+    el('p', { class: 'resumen-cat' }, el('b', {}, `Bs ${formatMonto(p.total)}`), el('small', {}, `${parteDe(p.total, r.salio)} de lo que salió en ${nombreMes(S.mes)}`)),
+    el('h3', {}, 'En qué'),
+    ...p.categorias.map((c) => el('div', { class: 'categoria' }, el('span', { class: 'linea' }, el('span', {}, c.nombre), el('span', { class: 'monto' }, formatMonto(c.total))), barra(c.total, 0, p.categorias[0].total))),
+    el('h3', {}, 'Del más caro al más barato'),
+    ...[...p.filas].sort((a, b) => montoDe(b) - montoDe(a)).map((f) => filaMovimiento({ ...f, tipo: 'gasto' }, `${parseFecha(f.fecha).dia} de ${nombreMes(S.mes)}, ${nombreCorto(f.categoria)}`)));
 }
 
 // Un botón que pide un segundo toque antes de hacer algo que no se puede deshacer.
@@ -245,7 +264,7 @@ function formularioPago(esp, d) {
   const propio = esp === 'miguel';
   const campo = (nombre, control) => el('label', { class: 'campo' }, nombre, control);
   // En el taller la cuota del banco incluye intereses, así que no se propone un monto ni se limita al saldo.
-  const monto = el('input', { type: 'text', inputmode: 'decimal', value: propio ? String(d.monto).replace('.', ',') : '' });
+  const monto = el('input', { type: 'text', inputmode: 'decimal', value: d.siguiente ? d.siguiente.falta.toFixed(2).replace('.', ',') : propio ? String(d.monto).replace('.', ',') : '' });
   const fecha = el('input', { type: 'date', value: hoyIso() });
   const metodo = el('select', {}, ...opciones(METODOS, 'QR'));
   const mensaje = el('p', { class: 'mensaje', role: 'status' });
@@ -266,11 +285,128 @@ function formularioPago(esp, d) {
     mensaje, el('div', { class: 'acciones' }, el('button', { type: 'submit', class: 'principal' }, 'Anotar pago')));
 }
 
+const fechaLarga = (texto) => {
+  const p = parseFecha(texto);
+  return p ? `${p.dia} de ${nombreMesAnio(`${p.anio}-${String(p.mes).padStart(2, '0')}`)}` : '';
+};
+const yaPaso = (texto) => fechaAIso(texto) < hoyIso();
+
+function textoCuota(d) {
+  const c = d.siguiente;
+  if (!c) return null;
+  const tarde = c.fecha && yaPaso(c.fecha);
+  return el('small', { class: tarde ? 'mal' : null }, `Cuota ${c.numero} de ${d.cuotas}: Bs ${formatMonto(c.falta)}${c.fecha ? `, ${tarde ? 'venció' : 'vence'} el ${fechaLarga(c.fecha)}` : ''}`);
+}
+
+const listaCuotas = (cuotas) => el('div', {}, el('h3', {}, 'Cuotas'),
+  ...cuotas.lista.map((c) => el('div', { class: 'cuota' }, el('span', {}, `${c.numero}. ${fechaLarga(c.fecha) || 'Sin fecha'}`),
+    el('span', { class: 'monto' }, formatMonto(c.monto)),
+    el('small', { class: c.falta && c.fecha && yaPaso(c.fecha) ? 'mal' : null }, !c.falta ? 'Pagada' : c.falta < c.monto ? `Falta ${formatMonto(c.falta)}` : c.fecha && yaPaso(c.fecha) ? 'Vencida' : 'Pendiente'))));
+
+// Crear una deuda. Según cómo empezó, también anota lo que hace falta para que el saldo y el gasto queden bien.
+function abrirNuevaDeuda() {
+  const esp = S.esp;
+  const propio = esp === 'miguel';
+  const { config, deudas, filas } = cuenta(esp);
+  const prestamo = canonizar(CATEGORIA_PRESTAMO_RECIBIDO, config?.categoriasIngreso ?? []);
+  const opcion = (lista) => lista.map(([v, t]) => el('option', { value: v }, t));
+  const campo = (nombre, control) => el('label', { class: 'campo' }, nombre, control);
+  const al = { onchange: () => ver(), oninput: () => ver() };
+  const sentido = el('select', al, ...opcion(propio ? [['debo', 'Yo le debo'], ['deben', 'Me debe']] : [['debo', 'El taller le debe'], ['deben', 'Le debe al taller']]));
+  const quien = el('input', { type: 'text', maxlength: 60, placeholder: 'Persona, tienda o banco' });
+  const concepto = el('input', { type: 'text', maxlength: 200, placeholder: 'Por ejemplo, lentes' });
+  const monto = el('input', { type: 'text', inputmode: 'decimal', ...al });
+  const fecha = el('input', { type: 'date', value: hoyIso() });
+  const origen = el('select', al, ...opcion([...(prestamo ? [['compra', 'Compré algo y lo pago después'], ['dinero', propio ? 'Me prestaron dinero' : 'Prestaron dinero al taller']] : []), ['nada', 'Es una deuda de antes']]));
+  const categoria = el('select', {}, el('option', { value: '' }, 'Elegir'), ...(config?.categoriasGasto ?? []).filter(cuentaComoGasto).map((c) => el('option', { value: c }, String(c).trim())));
+  const persona = el('select', {}, ...nombresPersonas(config?.beneficiarios, config?.beneficiarios?.length ? [] : filas.gastos).map((p) => el('option', { value: p }, p)));
+  const cuotas = el('input', { type: 'text', inputmode: 'numeric', maxlength: 3, placeholder: '1', ...al });
+  const limite = el('input', { type: 'date', ...al });
+  const tipo = el('select', {}, ...opcion([['Préstamo Personal', 'Préstamo personal'], ['Crédito Bancario', 'Crédito bancario']]));
+  const rotuloLimite = el('span', {});
+  const zonaOrigen = campo('¿Cómo empezó?', origen);
+  const zonaCompra = el('div', { class: 'par' }, campo('Categoría', categoria), campo('Para', persona));
+  const zonaCuotas = campo('Cuotas', cuotas);
+  const zonaTipo = campo('Tipo', tipo);
+  const nota = el('p', { class: 'nota' });
+  const mensaje = el('p', { class: 'mensaje', role: 'status' });
+  const boton = el('button', { type: 'submit', class: 'principal' }, 'Crear deuda');
+  const valor = () => Math.round(parseMontoTipeado(monto.value) * 100) / 100;
+  const nCuotas = () => (sentido.value === 'debo' && cuotas.value.trim() ? Number(cuotas.value) : 1);
+
+  function ver() {
+    mensaje.textContent = '';
+    const debo = sentido.value === 'debo';
+    zonaOrigen.hidden = !debo;
+    zonaCompra.hidden = !debo || origen.value !== 'compra';
+    zonaCuotas.hidden = !debo;
+    zonaTipo.hidden = propio || !debo;
+    limite.parentElement.hidden = !propio && !debo;
+    const n = nCuotas();
+    rotuloLimite.textContent = n > 1 ? 'Primera cuota' : 'Fecha límite (opcional)';
+    const partes = [];
+    if (n > 1 && Number.isInteger(n) && n <= 120 && valor() > 0) {
+      const lista = repartirCuotas(valor(), n, isoAFecha(limite.value || hoyIso()));
+      partes.push(`${n} cuotas mensuales de Bs ${formatMonto(lista[0].monto)}, sin intereses${limite.value ? `. La última, el ${fechaLarga(lista[n - 1].fecha)}` : ''}.`);
+    }
+    partes.push(!debo ? 'Solo se guarda la deuda. No cambia el saldo.'
+      : origen.value === 'compra' ? 'El gasto cuenta entero en el mes de la compra. Al pagarlo, baja el saldo y no se suma otra vez como gasto.'
+      : origen.value === 'dinero' ? 'El dinero entra al saldo como préstamo, no como ingreso.'
+      : 'Escribe lo que falta pagar. Solo se guarda la deuda: no cambia el saldo ni tus gastos.');
+    nota.textContent = partes.join(' ');
+  }
+
+  let intento = { datos: '', id: '' };
+  async function guardar(e) {
+    e.preventDefault();
+    const debo = sentido.value === 'debo';
+    const n = nCuotas();
+    const compra = debo && origen.value === 'compra';
+    const nombre = quien.value.trim();
+    const falla = !nombre ? 'Escribe con quién es la deuda.'
+      : !(valor() > 0) || valor() > 10000000 ? 'Escribe un monto mayor que 0 y de hasta 10.000.000.'
+      : !fecha.value ? 'Elige una fecha.'
+      : compra && !categoria.value ? 'Elige la categoría de la compra.'
+      : !Number.isInteger(n) || n < 1 || n > 120 ? 'Las cuotas van de 1 a 120.'
+      : n > 1 && !limite.value ? 'Elige la fecha de la primera cuota.' : '';
+    if (falla) { mensaje.textContent = falla; return; }
+    // El mismo nombre que ya usa la hoja, para que los pagos se junten bien.
+    const conocidos = [...leerDeudas(deudas).map((d) => d.quien), ...nombresPersonas(config?.beneficiarios, [])];
+    const deuda = {
+      sentido: sentido.value, quien: canonizar(nombre, conocidos) ?? nombre, concepto: concepto.value.trim(), monto: valor(), fecha: isoAFecha(fecha.value),
+      limite: limite.value && !limite.parentElement.hidden ? isoAFecha(limite.value) : '', cuotas: n > 1 ? n : 0, tipo: tipo.value,
+    };
+    const movimientos = [];
+    const detalle = deuda.concepto || `Deuda con ${deuda.quien}`;
+    if (compra) movimientos.push({ tipo: 'gasto', fecha: deuda.fecha, categoria: categoria.value, beneficiario: persona.value, descripcion: detalle, monto: deuda.monto, metodo: '' });
+    if (debo && origen.value !== 'nada') movimientos.push({ tipo: 'ingreso', fecha: deuda.fecha, categoria: prestamo, beneficiario: '', descripcion: compra ? `A crédito, ${deuda.quien}: ${detalle}` : `Préstamo de ${deuda.quien}`, monto: deuda.monto, metodo: '' });
+    // Si se cortó la señal y se reintenta lo mismo, el mismo identificador evita que quede dos veces.
+    const datos = JSON.stringify(deuda);
+    if (intento.datos !== datos) intento = { datos, id: nuevoId() };
+    boton.disabled = true;
+    mensaje.textContent = 'Guardando en tu hoja…';
+    const error = await crearDeuda(esp, { id: intento.id, ...deuda }, movimientos);
+    boton.disabled = false;
+    if (error) { mensaje.textContent = error === 'accion' ? 'Falta actualizar el puente de esta cuenta en Google para crear deudas desde aquí.' : textoError(error); return; }
+    panel.close();
+    avisarTexto(`Deuda creada: Bs ${formatMonto(deuda.monto)}, ${deuda.quien}`);
+  }
+
+  abrirPanel('Crear una deuda', el('form', { autocomplete: 'off', onsubmit: guardar },
+    el('div', { class: 'par' }, campo('¿Quién debe?', sentido), campo('Con quién', quien)),
+    el('div', { class: 'par' }, campo('Monto (Bs)', monto), campo('Fecha', fecha)),
+    campo('Concepto', concepto), zonaOrigen, zonaCompra, zonaTipo,
+    el('div', { class: 'par' }, zonaCuotas, el('label', { class: 'campo' }, rotuloLimite, limite)),
+    nota, mensaje, el('div', { class: 'acciones' }, boton)));
+  ver();
+}
+
 function abrirDeuda(d) {
   const esp = S.esp;
   const mensaje = el('p', { class: 'mensaje', role: 'status' });
   const alCerrarse = d.aFavor ? '' : ' sin anotar un pago';
-  abrirPanel(d.quien, !d.aFavor && formularioPago(esp, d), ...d.partes.map(({ tabla, fila }) => el('div', { class: 'deuda' },
+  abrirPanel(d.quien, !d.aFavor && formularioPago(esp, d), ...d.partes.map(({ tabla, fila, cuotas, pagado }) => el('div', { class: 'deuda' },
+    cuotas && listaCuotas(cuotas),
     el('dl', {}, ...Object.entries(fila.valores).filter(([, v]) => String(v ?? '').trim()).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, String(v))])),
     tabla.editable && el('div', { class: 'acciones' }, botonDoble(`Marcar como ${String(tabla.pagado).toLowerCase()}${alCerrarse}`, 'Toca otra vez para confirmar', 'enlace', async (b) => {
       b.disabled = true;
@@ -278,6 +414,14 @@ function abrirDeuda(d) {
       if (error) { b.disabled = false; mensaje.textContent = textoError(error); return; }
       panel.close();
       avisarTexto('Deuda actualizada');
+    })),
+    // Con pagos ya hechos no se ofrece borrar: el pago quedaría sin deuda.
+    !(pagado > 0) && el('div', { class: 'acciones' }, botonDoble('Borrar esta deuda', 'Toca otra vez para borrarla de tu hoja', 'enlace peligro', async (b) => {
+      b.disabled = true;
+      const error = await borrarDeuda(esp, tabla, fila);
+      if (error) { b.disabled = false; mensaje.textContent = error === 'accion' ? 'Falta actualizar el puente de esta cuenta en Google para borrar deudas desde aquí.' : textoError(error); return; }
+      panel.close();
+      avisarTexto('Deuda borrada. Si anotó una compra o un préstamo, bórralo en Movimientos.');
     })))), mensaje);
 }
 
