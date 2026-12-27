@@ -52,9 +52,17 @@ small { font-size: 13px; color: var(--sub); font-weight: 400; }
 .por { font-size: 14px; }
 .por .pestana { color: var(--sub); }
 .por .pestana[aria-pressed="true"] { color: var(--cuenta); }
-.mes { position: relative; display: inline-flex; align-items: center; color: var(--cuenta); }
-.mes select, .opcion select, .opcion input { position: absolute; inset: -12px 0; width: 100%; min-width: 44px; height: 44px; opacity: 0; font-size: 16px; cursor: pointer; }
-.mes:focus-within, .opcion:focus-within { outline: 2px solid var(--cuenta); outline-offset: 2px; border-radius: 4px; }
+.mes { position: relative; display: inline; color: var(--cuenta); font-weight: 600; text-align: left; }
+.mes::after { content: ""; position: absolute; inset: -12px -8px; }
+.mes svg { vertical-align: -4px; }
+.casilla { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.casilla span { display: inline-block; }
+.casilla span::first-letter { text-transform: uppercase; }
+.casilla input { width: 22px; height: 22px; margin: 0; accent-color: var(--cuenta); }
+.fila-mes { display: flex; align-items: center; border-top: 1px solid var(--linea); }
+.pie-meses { position: sticky; bottom: 0; padding-top: 12px; background: #fff; }
+.opcion select, .opcion input { position: absolute; inset: -12px 0; width: 100%; min-width: 44px; height: 44px; opacity: 0; font-size: 16px; cursor: pointer; }
+.opcion:focus-within { outline: 2px solid var(--cuenta); outline-offset: 2px; border-radius: 4px; }
 .dona { position: relative; width: 184px; margin: 8px auto 6px; }
 .dona svg { display: block; overflow: visible; }
 .dona path { cursor: pointer; }

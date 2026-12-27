@@ -9,6 +9,7 @@ import { pulsar, valorDe, verMonto } from '../lib/teclado.js';
 import { parseFecha, fechaAIso, sumarMeses } from '../lib/dates.js';
 import { formatEntero } from '../lib/money.js';
 import { fijosParaMostrar } from '../lib/fijos.js';
+import { nombrePeriodo } from '../lib/periodo.js';
 import { filaNueva, mismoMovimiento } from '../lib/movimientos.js';
 
 const g = (fecha, categoria, monto, descripcion = '') => ({ fecha, categoria, monto, descripcion, beneficiario: 'Yo' });
@@ -29,6 +30,25 @@ test('dólares, cobros y devoluciones no son ingreso; pagar deudas o prestar no 
 test('cada mes cuenta solo lo suyo', () => {
   const r = resumenMes({ gastos: [g('30/09/2026', 'Ropa', '10,00')], ingresos: [] }, {}, '2026-10');
   assert.equal(r.hayGastos, false);
+});
+test('varios meses suman lo mismo que cada uno por separado, sin préstamos ni pagos de deuda', () => {
+  const filas = {
+    gastos: [g('30/09/2026', 'Ropa', '10,10'), g('02/10/2026', 'Ropa', '20,20'), g('03/10/2026', 'Pago de deuda', '300,00'), g('01/12/2026', 'Auto', '5,00'), g('17/10/0206', 'Auto', '99,00')],
+    ingresos: [g('01/09/2026', 'Sueldo', '100,00'), g('01/10/2026', 'Préstamo recibido', '500,00'), g('01/12/2026', 'Cambio de dólares', '70,00')],
+  };
+  const meses = ['2026-09', '2026-10', '2026-12'];
+  const r = resumenMes(filas, {}, meses);
+  assert.deepEqual([r.entro, r.salio, r.resto, r.sinSerIngreso.total, r.sinSerGasto.total], [100, 35.3, 64.7, 570, 300]);
+  const sueltos = meses.map((m) => resumenMes(filas, {}, m));
+  assert.equal(Math.round(sueltos.reduce((t, x) => t + x.salio, 0) * 100) / 100, r.salio);
+  assert.deepEqual(resumenMes(filas, {}, ['2026-09', '2026-12']).categorias.map((c) => [c.nombre, c.total]), [['Ropa', 10.1], ['Auto', 5]]);
+});
+test('el nombre de los meses elegidos', () => {
+  const n = (...m) => nombrePeriodo(m, new Date(2026, 11, 27));
+  assert.equal(n('2026-12'), 'en diciembre');
+  assert.equal(n('2026-12', '2026-10'), 'en octubre y diciembre');
+  assert.equal(n('2027-01', '2026-11', '2026-12'), 'de noviembre a enero de 2027');
+  assert.equal(n('2026-09', '2026-10', '2026-12'), 'en 3 meses');
 });
 test('el exceso es lo que pasa del presupuesto; presupuesto 0 es sin presupuesto', () => {
   const r = resumenMes({ gastos: [g('02/10/2026', 'Ropa ', '150,00'), g('02/10/2026', 'Auto', '80,00')], ingresos: [] }, { Ropa: '100,00', Auto: '0,00' }, '2026-10');
