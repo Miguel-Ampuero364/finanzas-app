@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resumenMes, porDia, nombreCorto, ordenarCategorias, principales, buscarFilas, mesesConDatos } from '../lib/summary.js';
 import { alDia, nombreNuevo } from '../lib/renombradas.js';
-import { crearCola, enviarPendientes } from '../lib/queue.js';
+import { crearCola, enviarPendientes, recuperarRechazadas } from '../lib/queue.js';
 import { leerDeudas, repartirCuotas, saldoConTaller } from '../lib/deudas.js';
 import { pulsar, valorDe, verMonto } from '../lib/teclado.js';
 import { parseFecha, fechaAIso, sumarMeses } from '../lib/dates.js';
@@ -180,4 +180,12 @@ test('un movimiento es el mismo aunque la hoja le dé otro formato, y no si camb
   const hoja = { ...app, fecha: '1/11/2026', monto: '1260,5' };
   assert.equal(mismoMovimiento(app, hoja), true);
   for (const cambio of [{ monto: '1260' }, { fecha: '2/11/2026' }, { categoria: 'Ropa' }, { descripcion: 'Otro' }]) assert.equal(mismoMovimiento(app, { ...hoja, ...cambio }), false);
+});
+
+test('lo rechazado por una categoría renombrada vuelve a subir, salvo que ya esté en la hoja', () => {
+  const datos = new Map();
+  const c = crearCola({ getItem: (k) => datos.get(k) ?? null, setItem: (k, v) => datos.set(k, v) }, 'c');
+  for (const [id, categoria, rechazo] of [['1', 'Auto', 'categoria'], ['2', 'Auto', 'categoria'], ['3', 'Inventada', 'categoria'], ['4', 'Auto', 'monto'], ['5', 'Ropa']]) c.agregar({ id, tipo: 'gasto', categoria, ...(rechazo && { rechazo }) });
+  recuperarRechazadas(c, (e) => nombreNuevo('miguel', e.tipo, e.categoria), (e) => e.id === '2');
+  assert.deepEqual(c.lista().map((e) => [e.id, e.categoria, e.rechazo]), [['1', 'Transporte: Mantenimiento', undefined], ['2', 'Auto', 'categoria'], ['3', 'Inventada', 'categoria'], ['4', 'Auto', 'monto'], ['5', 'Ropa', undefined]]);
 });
