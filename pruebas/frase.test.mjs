@@ -51,7 +51,7 @@ const casos = [
   ['camisa 120 el lunes', { fecha: '2026-12-21', monto: 120, descripcion: 'Camisa', categoria: 'Ropa' }],
   ['30 de diciembre pan 5', { fecha: '2025-12-30', monto: 5, descripcion: 'Pan', categoria: 'Alimentación' }],
   ['copias 27', { monto: 27, persona: 'Ana', descripcion: 'Copias', categoria: 'Educación' }],
-  ['sueldo 2331,46', { tipo: 'ingreso', monto: 2331.46, descripcion: 'Sueldo', categoria: 'Sueldo' }],
+  ['sueldo 1234,56', { tipo: 'ingreso', monto: 1234.56, descripcion: 'Sueldo', categoria: 'Sueldo' }],
   ['sueldo luis 70 taller', { esp: 'metalcorplex', monto: 70, persona: 'Luis', descripcion: 'Sueldo', categoria: 'Sueldo Trabajador' }],
   ['me prestó mamá 500', { tipo: 'ingreso', monto: 500, descripcion: 'Me prestó mamá', categoria: 'Préstamo recibido' }],
   ['cobre 90 taller', { esp: 'metalcorplex', monto: 90, descripcion: 'Cobre' }],
