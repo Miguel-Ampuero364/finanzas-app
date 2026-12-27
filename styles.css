@@ -108,6 +108,7 @@ input::placeholder { color: var(--sub); opacity: 1; }
 .cats .nota { grid-column: 1 / -1; text-align: center; }
 .cat { min-height: 44px; padding: 2px 6px; border-radius: 22px; font-size: 14px; line-height: 1.15; background: var(--suave); overflow-wrap: anywhere; }
 .cat[aria-pressed="true"] { background: var(--cuenta); color: #fff; }
+.cats .de-que { grid-column: 1 / -1; font-size: 13px; color: var(--sub); text-align: center; }
 .cat.otras { background: none; color: var(--sub); }
 .cats.sugerencias { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .sugerencia { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--linea); text-align: left; }

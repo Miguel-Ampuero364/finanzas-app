@@ -1,7 +1,9 @@
 // node --test pruebas/*.mjs    (datos inventados)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resumenMes, porDia, nombreCorto, ordenarCategorias, buscarFilas, mesesConDatos } from '../lib/summary.js';
+import { resumenMes, porDia, nombreCorto, ordenarCategorias, principales, buscarFilas, mesesConDatos } from '../lib/summary.js';
+import { alDia, nombreNuevo } from '../lib/renombradas.js';
+import { crearCola, enviarPendientes } from '../lib/queue.js';
 import { leerDeudas, saldoConTaller } from '../lib/deudas.js';
 import { pulsar, valorDe, verMonto } from '../lib/teclado.js';
 import { parseFecha, fechaAIso } from '../lib/dates.js';
@@ -89,4 +91,30 @@ test('teclado', () => {
   assert.equal(valorDe('1234,5'), 1234.5);
   assert.equal(verMonto('1234,'), '1.234,');
   assert.equal(formatEntero(4619.82), '4.620');
+});
+test('las subcategorías se juntan en su principal, también el presupuesto', () => {
+  const r = resumenMes({ gastos: [g('02/10/2026', 'Alimentación: Mercado', '40,00'), g('02/10/2026', 'Alimentación: Comida fuera', '90,00'), g('02/10/2026', 'Ropa', '10,00')], ingresos: [] },
+    { 'Alimentación: Mercado': '100,00', 'Alimentación: Comida fuera': '' }, '2026-10');
+  const [a, b] = r.categorias;
+  assert.deepEqual([a.nombre, a.total, a.tope, a.exceso, a.subs], ['Alimentación', 130, 100, 30, [{ nombre: 'Comida fuera', total: 90 }, { nombre: 'Mercado', total: 40 }]]);
+  assert.deepEqual([b.nombre, b.subs, r.salio], ['Ropa', [], 140]);
+  assert.equal(nombreCorto('Alimentación: Mercado'), 'Mercado');
+});
+test('las principales se muestran una vez', () => {
+  assert.deepEqual(principales(['Transporte: Gasolina', 'Ropa', 'Transporte: Micro y taxi']), [
+    { nombre: 'Transporte', cats: ['Transporte: Gasolina', 'Transporte: Micro y taxi'] }, { nombre: 'Ropa', cats: ['Ropa'] }]);
+});
+test('un nombre anterior pasa al nuevo solo si la hoja ya no lo tiene', () => {
+  assert.equal(alDia('miguel', 'gasto', 'Auto', ['Transporte: Mantenimiento']), 'Transporte: Mantenimiento');
+  assert.equal(alDia('miguel', 'gasto', 'Auto', ['Auto']), 'Auto');
+  assert.equal(alDia('metalcorplex', 'ingreso', 'Otro', ['Venta']), null);
+});
+test('lo que esperaba sin conexión sube con el nombre nuevo', async () => {
+  const m = new Map();
+  const c = crearCola({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }, 'x');
+  c.agregar({ id: '1', tipo: 'gasto', categoria: 'Auto' });
+  c.agregar({ id: '2', tipo: 'gasto', categoria: 'Inventada' });
+  const subidas = [];
+  await enviarPendientes(c, { agregar: async (e) => (e.categoria.includes(':') ? { ok: true } : { error: 'categoria' }) }, (e) => subidas.push(e.categoria), (e) => nombreNuevo('miguel', e.tipo, e.categoria));
+  assert.deepEqual([subidas, c.lista().map((e) => [e.id, e.rechazo])], [['Transporte: Mantenimiento'], [['2', 'categoria']]]);
 });

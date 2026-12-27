@@ -77,3 +77,20 @@ test('una corrección recordada pesa más que la lista', () => {
   assert.equal(interpretar('servilletero 40', c).categoria, 'Regalos');
   assert.equal(interpretar('8 soda', c).categoria, 'Salidas');
 });
+
+const nuevas = () => {
+  const c = conDeudas();
+  c.cuentas.miguel.historial = [];
+  c.cuentas.miguel.gasto = ['Alimentación: Mercado', 'Alimentación: Comida fuera', 'Alimentación: Antojos y bebidas', 'Transporte: Micro y taxi', 'Transporte: Gasolina', 'Transporte: Mantenimiento', 'Vivienda: Limpieza', 'Vivienda: Equipamiento', 'Vivienda: Arreglos', 'Salidas y gustos: Salidas', 'Salidas y gustos: Compras por gusto', 'Cuidado personal', 'Servicios', 'Suscripciones', 'Salud', 'Educación', 'Ropa', 'Deporte', 'Regalos', 'Pago de deuda', 'Otros'];
+  c.cuentas.metalcorplex.gasto = ['Taller: Sueldos', 'Taller: Materiales', 'Taller: Herramientas', 'Taller: Servicios', 'Familia: Víveres', 'Familia: Comida', 'Familia: Servicios casa', 'Familia: Salud', 'Familia: Transporte', 'Familia: Efectivo', 'Familia: Otros', 'Bienes: Compras y trámites', 'Bienes: Auto', 'Prestamo', 'Préstamo a Miguel', 'Devolución de Miguel'];
+  return c;
+};
+for (const [frase, categoria] of [
+  ['almuerzo 20', 'Alimentación: Comida fuera'], ['soda 8', 'Alimentación: Antojos y bebidas'], ['queso 27', 'Alimentación: Mercado'], ['mercado 90', 'Alimentación: Mercado'],
+  ['yango casa 8', 'Transporte: Micro y taxi'], ['gasolina 50', 'Transporte: Gasolina'], ['gomero 25', 'Transporte: Mantenimiento'], ['pintura 150', 'Vivienda: Arreglos'],
+  ['detergente 12', 'Vivienda: Limpieza'], ['barbero 80', 'Cuidado personal'], ['cejas 50', 'Cuidado personal'], ['cine 56', 'Salidas y gustos: Salidas'], ['internet 5', 'Servicios'],
+  ['cuota préstamo 300', 'Pago de deuda'], ['alimentación 30', 'Alimentación: Mercado'], ['streaming 50', 'Suscripciones'], ['preste 50 a ana', 'Otros'],
+  ['gasolina 50 taller', 'Bienes: Auto'], ['cre 200 taller', 'Taller: Servicios'], ['sueldo luis 70 taller', 'Taller: Sueldos'], ['planchas 900 taller', 'Taller: Materiales'],
+  ['víveres 300 taller', 'Familia: Víveres'], ['almuerzo 90 taller', 'Familia: Comida'], ['me pidió efectivo 200 taller', 'Familia: Efectivo'], ['cuota banco unión 900 taller', 'Prestamo'],
+  ['préstamo miguel 40 taller', 'Préstamo a Miguel'], ['me prestaron 1000 taller', 'Préstamo recibido'], ['encomienda 30', 'Otros'], ['medicamentos 30 taller', 'Familia: Salud'], ['taxi 20 taller', 'Familia: Transporte'],
+]) test(`subcategoría: ${frase}`, () => assert.equal(interpretar(frase, nuevas()).categoria, categoria));

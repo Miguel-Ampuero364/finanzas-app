@@ -5,11 +5,12 @@ import { ESPACIOS, NOMBRES, cuenta, filasVisibles, api, anotar, leerJson, guarda
 import { pulsar, valorDe, verMonto } from './lib/teclado.js';
 import { formatMonto, parseMonto } from './lib/money.js';
 import { hoyIso, isoAFecha, nombreMes } from './lib/dates.js';
-import { nombreCorto, ordenarCategorias } from './lib/summary.js';
+import { nombreCorto, ordenarCategorias, partirCategoria, principales } from './lib/summary.js';
 import { CATEGORIA_PRESTAMO_TALLER, esPagoDeDeuda, leerDeudas } from './lib/deudas.js';
 import { fijosParaMostrar } from './lib/fijos.js';
 import { frecuentes, nombresPersonas } from './lib/frecuentes.js';
 import { interpretar, palabraClave } from './lib/frase.js';
+import { alDia } from './lib/renombradas.js';
 import { canonizar, normalizar } from './lib/suggest.js';
 
 const METODOS = ['QR', 'Efectivo', 'Tarjeta', 'Transferencia'];
@@ -23,6 +24,7 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
   let mano = {};
   let F = {};
   let hoja = 0;
+  let todas = false; // Muestra las principales aunque la elegida tenga subcategorías.
   let sugiriendo = false;
   const memoria = () => leerJson('palabras', {});
 
@@ -77,11 +79,10 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
   function leer() {
     const recordadas = memoria();
     const cuentas = Object.fromEntries(ESPACIOS.map((e) => [e, {
-      gasto: categoriasDe(e, 'gasto'), ingreso: categoriasDe(e, 'ingreso'), personas: personasDe(e), historial: cuenta(e).filas.gastos, recordadas: recordadas[e] ?? {},
+      gasto: categoriasDe(e, 'gasto'), ingreso: categoriasDe(e, 'ingreso'), personas: personasDe(e), historial: cuenta(e).filas.gastos, recordadas: Object.fromEntries(Object.entries(recordadas[e] ?? {}).map(([k, c]) => { const t = k.split(':')[0]; return [k, alDia(e, t, c, categoriasDe(e, t)) ?? c]; })),
     }]));
     F = interpretar(frase, { esp: mano.esp ?? base, tipo: mano.tipo, cuentas, yo: 'miguel', montoFijo: 'monto' in mano, espFijo: 'esp' in mano, tipoFijo: 'tipo' in mano });
-    const i = hojas(categorias()).findIndex((h) => h.includes(F.categoria));
-    if (!mano.cat && i >= 0) hoja = i;
+    if (!mano.cat) { todas = false; irAHojaDe(F.categoria); }
     pintar();
   }
 
@@ -102,16 +103,26 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
   }
   function usar(s) {
     frase = s.descripcion;
-    mano.cat = canonizar(s.categoria, categorias()) ?? undefined;
+    mano.cat = alDia(esp(), tipo(), s.categoria, categorias()) ?? undefined;
     if (!montoTexto()) mano.monto = String(s.monto).replace('.', ',');
     if (s.beneficiario) mano.persona = canonizar(s.beneficiario, personasDe(esp())) ?? undefined;
     if (METODOS.includes(s.metodo)) mano.metodo = s.metodo;
     sugiriendo = false;
     partes.desc.value = frase;
     partes.desc.blur();
+    todas = false;
+    irAHojaDe(mano.cat);
     leer();
-    const i = hojas(categorias()).findIndex((h) => h.includes(mano.cat));
-    if (i >= 0) { hoja = i; pintar(); }
+  }
+  function irAHojaDe(c) {
+    const i = hojas(principales(categorias())).findIndex((h) => h.some((p) => p.cats.includes(c)));
+    if (i >= 0) hoja = i;
+  }
+  // Tocar una principal elige su subcategoría más usada; si no es esa, se corrige en la lista que aparece.
+  function elegir(c) {
+    mano.cat = c;
+    todas = false;
+    pintar();
   }
   const hojas = (lista) => (lista.length <= POR_HOJA + 1 ? [lista] : Array.from({ length: Math.ceil(lista.length / POR_HOJA) }, (_, i) => lista.slice(i * POR_HOJA, (i + 1) * POR_HOJA)));
 
@@ -149,15 +160,21 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
     partes.monto.classList.toggle('vacia', !montoTexto());
 
     const lista = categorias();
-    const paginas = hojas(lista);
+    const paginas = hojas(principales(lista));
     const sug = sugiriendo ? sugerencias() : [];
     partes.cats.classList.toggle('sugerencias', sug.length > 0);
     if (sug.length) {
       // pointerdown evita que el campo pierda el foco antes de contar el toque.
       poner(partes.cats, ...sug.map((s) => el('button', { type: 'button', class: 'sugerencia', onpointerdown: (e) => e.preventDefault(), onclick: () => usar(s) }, el('span', {}, s.descripcion), el('span', {}, formatMonto(s.monto)))));
     } else {
-      poner(partes.cats,
-        ...paginas[Math.min(hoja, paginas.length - 1)].map((c) => el('button', { type: 'button', class: 'cat', 'aria-pressed': String(cat() === c), onclick: () => { mano.cat = c; pintar(); } }, nombreCorto(c))),
+      const boton = (texto, marcada, alTocar) => el('button', { type: 'button', class: 'cat', 'aria-pressed': String(marcada), onclick: alTocar }, texto);
+      const abierta = !todas && paginas.flat().find((p) => p.cats.length > 1 && p.cats.includes(cat()));
+      if (abierta) poner(partes.cats,
+        el('p', { class: 'de-que' }, abierta.nombre),
+        ...abierta.cats.map((c) => boton(partirCategoria(c).sub || abierta.nombre, cat() === c, () => elegir(c))),
+        el('button', { type: 'button', class: 'cat otras', onclick: () => { todas = true; pintar(); } }, 'Otra categoría'));
+      else poner(partes.cats,
+        ...paginas[Math.min(hoja, paginas.length - 1)].map((p) => boton(p.nombre, p.cats.includes(cat()), () => elegir(p.cats.includes(cat()) ? cat() : p.cats[0]))),
         paginas.length > 1 && el('button', { type: 'button', class: 'cat otras', onclick: () => { hoja = (hoja + 1) % paginas.length; pintar(); } }, hoja === paginas.length - 1 ? 'Volver' : 'Más'),
         !lista.length && el('p', { class: 'nota' }, api(esp()) ? 'Las categorías aparecen cuando termine de conectar con tu hoja.' : 'Conecta esta cuenta en Ajustes para ver sus categorías.'));
     }
@@ -206,6 +223,7 @@ export function iniciarAnotar(raiz, { alCerrar, alGuardar }) {
       mano = {};
       F = {};
       hoja = 0;
+      todas = false;
       partes.desc.value = '';
       pintar();
       raiz.querySelector('.cuadro').focus({ preventScroll: true });
